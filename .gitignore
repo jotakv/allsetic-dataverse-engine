@@ -38,3 +38,4 @@ logs/
 
 # Exported solution packages
 solutions/*.zip
+*.export.yaml

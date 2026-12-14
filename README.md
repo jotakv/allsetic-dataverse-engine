@@ -221,3 +221,68 @@ Para despliegues en **Azure App Service** o pipelines CI/CD, puedes sobrescribir
   git status --ignored
   git diff --cached --name-only
   ```
+
+## 11. Aprovisionamiento declarativo v1
+
+Consulta la [auditoría inicial](AUDIT.md) y el [YAML completo](schemas/examples/full.yaml). La CLI usa SchemaService → SchemaValidator → ProvisioningService → ChangePlan. SolutionService gestiona soluciones y publicación. MetadataSteps reúne choices, relaciones y claves. ComponentXml construye el XML que UserInterface envía al SDK. RoleService resuelve privilegios desde los metadatos de cada tabla.
+
+Dependencias directas de ejecución en el [proyecto](allsetic-dataverse-engine.csproj). Se mantienen Dataverse.Client 1.2.27, Configuration 11.0.1 y YamlDotNet 18.1.1. Se fijan System.Security.Cryptography.Xml y Pkcs 10.0.16 para evitar las versiones transitivas con avisos de NuGet.
+
+### Prueba desde Visual Studio Code y PowerShell
+
+Abre la rama del cambio. En la terminal integrada, desde la raíz, ejecuta:
+
+```powershell
+dotnet --version
+dotnet restore
+dotnet build -c Release
+dotnet test tests/AllseticDataverseEngine.Tests/AllseticDataverseEngine.Tests.csproj -c Release
+dotnet run -- validate schemas/examples/full.yaml
+if (!(Test-Path appsettings.local.json)) { Copy-Item appsettings.example.json appsettings.local.json }
+git check-ignore appsettings.local.json
+code appsettings.local.json
+```
+
+Completa el JSON privado según §4 o §5. Usa un entorno de desarrollo aislado y un usuario con permisos para personalizar, publicar, gestionar soluciones y crear roles con los privilegios solicitados. El ejemplo presupone inglés 1033 y español 3082 habilitados. Ajusta las traducciones si procede. Comprueba el entorno antes de escribir.
+
+```powershell
+dotnet run -- connect
+dotnet run -- plan schemas/examples/full.yaml
+dotnet run -- diff schemas/examples/full.yaml
+dotnet run -- apply schemas/examples/full.yaml
+dotnet run -- diff schemas/examples/full.yaml
+dotnet run -- export AllseticLab
+dotnet run -- publish AllseticLab
+```
+
+- **validate** funciona sin conexión. Comprueba estructura, tipos, duplicados, referencias y generación de XML. No sustituye la validación del servidor.
+- **plan** y **diff** ejecutan la misma comparación de lectura. CREATE indica alta, EXISTS presencia con comparación parcial, NO CHANGE equivalencia en los campos comparados, WAIT indexación pendiente. REQUEST muestra permisos solicitados. PUBLISH indica la publicación prevista.
+- **apply** reconstruye el plan. CONFLICT y UNSUPPORTED UPDATE bloquean el lote antes de escribir. UPDATE requiere revisar todo el plan y ejecutar `dotnet run -- apply schemas/examples/full.yaml --approve-updates`. La aprobación cubre todos los UPDATE del lote. No hay DELETE ni se deducen bajas por omisión. AllowDestructiveChanges no activa borrados.
+- El orden es publisher, solución, tablas, choices, columnas, relaciones, claves, formularios, vistas, roles y publicación si Execution.PublishAfterApply está activo. Los identificadores y privilegios de tablas nuevas se resuelven durante apply. Los cambios no son transaccionales. Guarda la salida de consola con `2>&1 | Tee-Object -FilePath run.log`. Si falla, revisa RUN/DONE, corrige el origen y repite diff antes de reintentar.
+- **publish** usa PublishXml sobre tablas y choices presentes como componentes en la solución. Puede publicar otras ediciones pendientes de esos mismos componentes. No publica toda la organización. **export** crea un archivo local nuevo AllseticLab.export.yaml de tablas propias y campos escalares representables, en inglés. No sobrescribe archivos. No es copia de seguridad ni reconstruye relaciones, choices, claves, UI o seguridad. Se limita a la primera página y falla si hay más.
+- Los comandos conectados aceptan `--env customer-a` al final. No guardes secretos en YAML.
+
+### Ejemplos autónomos
+
+Cada archivo incluye sus dependencias. Se pueden usar por separado en un entorno limpio. El ejemplo original exige AllseticCore existente con prefijo all. En los nuevos ejemplos, solution.publisher autoriza crear publisher y solución si faltan. Usa nombres sin prefijo y referencias con la misma capitalización.
+
+| YAML | Alcance |
+|---|---|
+| [Tablas y columnas](schemas/examples/tables.yaml) | Tabla de usuario, texto primario, required de columna, String, Memo, Money. También Integer, Decimal, Boolean, File, DateTime de solo fecha. |
+| [Choices](schemas/examples/choices.yaml) | Valores enteros estables, label base y labels por LCID adicional. Inserta opciones y permite actualizar etiquetas con aprobación. Choice y MultiSelectChoice referencian globalChoice. |
+| [Relaciones](schemas/examples/relationships.yaml) | OneToMany genera lookup. ManyToMany exige intersectEntity y admite textos navigation1 y navigation2 de menú. |
+| [Claves](schemas/examples/keys.yaml) | Simple o compuesta. String, Integer, Decimal, DateTime, Choice y lookups declarados. Límite local de 16 campos. El servidor comprueba tamaño de índice y unicidad de datos. |
+| [Formularios](schemas/examples/forms.yaml) | Main, QuickCreate con quickCreate habilitado y una pestaña, QuickView de lectura. Secciones de 1–4 columnas, orden, visible, labels, hidden y required de control. La obligatoriedad de negocio se declara en columna. |
+| [Vistas](schemas/examples/views.yaml) | Public y System son SavedQuery de tipo 0. Filtros AND con eq, ne, gt, ge, lt, le, like, not-like, null y not-null. Orden ascending o descending. El ejemplo completo incluye enlaces externos por lookup y $id. |
+| [Roles](schemas/examples/securityRoles.yaml) | businessUnit acepta GUID y por defecto usa la raíz. Create, Read, Write, Delete, Append, AppendTo, Assign y Share en camelCase. Basic/User, Local/BusinessUnit, Deep/ParentChildBusinessUnit y Global/Organization. None exige ausencia. |
+
+### Límites y verificación
+
+- La validación remota sigue pendiente. En un sandbox comprueba en Soluciones cada alta y su pertenencia, abre los formularios y vistas, verifica etiquetas, estado Active y privilegios efectivos. Repite apply y confirma que no hay altas duplicadas. Las pruebas locales usan dobles del SDK.
+- Solo tablas y campos declarados, bajo el prefijo indicado. Sin migraciones de tipo, reducción de longitud, cambios de propiedad, adopción automática de componentes existentes en otras soluciones ni N:N autorreferencial. Las comparaciones no cubren todos los atributos del SDK.
+- Las claves esperan hasta cinco minutos por índice. Ante Failed revisa el trabajo asíncrono y los duplicados. Un timeout deja el índice pendiente de comprobación posterior.
+- Formulario identificado por tabla, tipo y nombre visible. Se compara el orden de campos y se conserva el diseño existente. Sin controles File o multiselección, asignación a aplicaciones ni edición de formularios existentes. Vistas por tabla y nombre visible. Cambiar ese nombre puede crear otro componente. Sin vistas personales ni especiales. La normalización XML del servidor puede producir diferencias. Revisa antes de reemplazar FetchXML y LayoutXML de vistas personalizadas. Se bloquean las administradas y predeterminadas.
+- Roles de plantilla, administrados o heredados bloqueados. Solo se agregan privilegios ausentes. Para ampliar uno existente se exige existingId, rol raíz en la solución y aprobación. No se sustituyen niveles existentes ni se revocan permisos. En BU secundaria el alta es local, fuera de la solución. Si una ejecución falla después del alta, recupera el GUID registrado antes de reanudar.
+- Hoja de ruta: pruebas de integración repetibles en sandbox, exportación completa, comparación semántica de FormXML y FetchXML, cambios de nivel con revisión individual y soporte de tablas estándar.
+
+Referencias de Microsoft: [FormXML](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/form-xml-schema), [SystemForm](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/systemform), [SavedQuery](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/savedquery), [N:N](https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.messages.createmanytomanyrequest), [opciones](https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.messages.updateoptionvaluerequest), [índices](https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.entitykeyindexstatus), [roles](https://learn.microsoft.com/en-us/dotnet/api/microsoft.crm.sdk.messages.addprivilegesrolerequest), [publicación](https://learn.microsoft.com/en-us/dotnet/api/microsoft.crm.sdk.messages.publishxmlrequest).

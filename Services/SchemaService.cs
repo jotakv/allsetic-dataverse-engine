@@ -13,6 +13,7 @@ public static class SchemaService
         }
 
         var deserializer = new DeserializerBuilder()
+            .WithDuplicateKeyChecking()
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
             .Build();
 

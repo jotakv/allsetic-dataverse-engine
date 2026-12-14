@@ -1,0 +1,50 @@
+version: 1
+solution:
+  name: AllseticLab
+  prefix: asl
+  publisher: AllseticLabPublisher
+tables:
+- name: Project
+  displayName: Project
+  pluralName: Projects
+  quickCreate: true
+  columns:
+  - name: Code
+    type: String
+    maxLength: 40
+    required: true
+  - name: CustomerCode
+    type: String
+    maxLength: 40
+  - name: Description
+    type: Memo
+    maxLength: 2000
+  - name: Budget
+    type: Money
+    precision: 2
+  - name: Status
+    type: Choice
+    globalChoice: ProjectStatus
+  - name: Tags
+    type: MultiSelectChoice
+    globalChoice: ProjectTags
+choices:
+- name: ProjectStatus
+  displayName: Project Status
+  description: Delivery stage
+  global: true
+  options:
+  - label: Draft
+    value: 100000000
+    labels:
+      3082: Borrador
+  - label: Active
+    value: 100000001
+    labels:
+      3082: Activo
+- name: ProjectTags
+  options:
+  - label: Internal
+    value: 100000000
+  - label: External
+    value: 100000001

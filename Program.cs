@@ -1,176 +1,56 @@
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Extensions.Configuration;
-using System.Xml.Linq;
-
-static void PrintUsage()
-{
-    Console.WriteLine("Usage:");
-    Console.WriteLine("  dotnet run -- connect [--env <name>]");
-    Console.WriteLine("  dotnet run -- plan <schema.yaml> [--env <name>]");
-    Console.WriteLine("  dotnet run -- apply <schema.yaml> [--env <name>]");
-}
-
-static bool IsEnvFlag(string arg) =>
-    arg == "--env" || arg == "--environment" || arg == "-e";
+using Microsoft.Xrm.Sdk;
+using System.ServiceModel;
+using System.Text.RegularExpressions;
 
 try
 {
-    if (args.Length == 0)
-    {
-        PrintUsage();
-        return 1;
-    }
-
-    var command = args[0].ToLowerInvariant();
-    string? schemaPath = null;
+    var cli = args.ToList();
+    var command = cli.FirstOrDefault()?.ToLowerInvariant();
     string? environment = null;
-
+    var approve = cli.Remove("--approve-updates");
+    if (cli.Count >= 3 && cli[^2] is "--env" or "--environment" or "-e")
+    {
+        environment = cli[^1];
+        SchemaValidator.Check(!string.IsNullOrWhiteSpace(environment), "Missing environment");
+        cli.RemoveRange(cli.Count - 2, 2);
+    }
+    SchemaValidator.Check((!approve || command == "apply") &&
+        (command == "connect" && cli.Count == 1 || cli.Count == 2 &&
+         command is "validate" or "plan" or "diff" or "apply" or "export" or "publish"),
+        "Usage: connect | validate/plan/diff/apply <yaml> | export/publish <solution> [--approve-updates for apply] [--env name]");
+    SchemaDefinition? schema = null;
+    if (command is "validate" or "plan" or "diff" or "apply")
+    {
+        schema = SchemaService.Load(cli[1]);
+        new SchemaValidator(schema).Validate();
+        if (command == "validate") { Console.WriteLine("Valid schema (offline)"); return 0; }
+    }
+    if (command is "publish" or "export")
+        SchemaValidator.Check(Regex.IsMatch(cli[1], "^[a-zA-Z][a-zA-Z0-9_]*$"), "Invalid solution name");
+    var configuration = DataverseConnection.LoadConfiguration(environment);
+    using var client = await DataverseConnection.ConnectAsync(configuration);
     if (command == "connect")
     {
-        if (args.Length == 3 && IsEnvFlag(args[1]) && !string.IsNullOrWhiteSpace(args[2]))
-        {
-            environment = args[2];
-        }
-        else if (args.Length != 1)
-        {
-            PrintUsage();
-            return 1;
-        }
+        var who = (WhoAmIResponse)client.Execute(new WhoAmIRequest());
+        Console.WriteLine($"User ID: {who.UserId}\nOrganization ID: {who.OrganizationId}\nBusiness Unit ID: {who.BusinessUnitId}");
     }
-    else if (command == "plan" || command == "apply")
-    {
-        if (args.Length < 2)
-        {
-            PrintUsage();
-            return 1;
-        }
-
-        schemaPath = args[1];
-
-        if (args.Length == 4 && IsEnvFlag(args[2]) && !string.IsNullOrWhiteSpace(args[3]))
-        {
-            environment = args[3];
-        }
-        else if (args.Length != 2)
-        {
-            PrintUsage();
-            return 1;
-        }
-    }
+    else if (command is "publish" or "export")
+        new SolutionService(client).Process(cli[1], command == "export");
     else
     {
-        PrintUsage();
-        return 1;
+        var execution = configuration.GetSection("Execution").Get<ExecutionSettings>() ?? new();
+        new ProvisioningService(client).Execute(schema!, command == "apply", approve, execution.PublishAfterApply);
     }
-
-    var configuration = DataverseConnection.LoadConfiguration(environment);
-
-    if (command == "connect")
-    {
-        using var connectClient = await DataverseConnection.ConnectAsync(configuration);
-        var whoAmI = (WhoAmIResponse)connectClient.Execute(new WhoAmIRequest());
-
-        Console.WriteLine($"User ID: {whoAmI.UserId}");
-        Console.WriteLine($"Organization ID: {whoAmI.OrganizationId}");
-        Console.WriteLine($"Business Unit ID: {whoAmI.BusinessUnitId}");
-        return 0;
-    }
-
-    var apply = command == "apply";
-
-    var execution = configuration
-        .GetSection("Execution")
-        .Get<ExecutionSettings>() ?? new ExecutionSettings();
-
-    var schema = SchemaService.Load(schemaPath!);
-
-    // Basic preflight validation
-    if (schema.Version != 1)
-        throw new InvalidOperationException("Unsupported schema version.");
-
-    if (string.IsNullOrWhiteSpace(schema.Solution.Name) ||
-        string.IsNullOrWhiteSpace(schema.Solution.Prefix))
-        throw new InvalidOperationException(
-            "Solution name and prefix are required.");
-
-    var tableNames = schema.Tables
-        .Select(t => t.Name)
-        .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-    if (tableNames.Count != schema.Tables.Count)
-        throw new InvalidOperationException("Duplicate table definitions.");
-
-    foreach (var table in schema.Tables)
-    {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            table.PrimaryName
-        };
-
-        foreach (var column in table.Columns)
-        {
-            if (!names.Add(column.Name))
-                throw new InvalidOperationException(
-                    $"Duplicate column: {column.Name}");
-
-            MetadataFactory.Create(
-                column,
-                schema.Solution.Prefix,
-                schema.LanguageCode);
-        }
-    }
-
-    foreach (var relationship in schema.Relationships)
-    {
-        if (relationship.Type != "OneToMany")
-            throw new NotSupportedException(
-                "Only OneToMany relationships are supported.");
-
-        if (!tableNames.Contains(relationship.Parent) ||
-            !tableNames.Contains(relationship.Child))
-            throw new InvalidOperationException(
-                "Relationship references an undefined table.");
-    }
-
-    using var client = await DataverseConnection.ConnectAsync(configuration);
-
-    Console.WriteLine($"Execution mode: {command.ToUpperInvariant()}");
-
-    var provisioner = new ProvisioningService(client);
-    provisioner.Execute(schema, apply);
-
-    if (apply && execution.PublishAfterApply)
-    {
-        var xml = new XElement(
-            "importexportxml",
-            new XElement(
-                "entities",
-                schema.Tables.Select(t =>
-                    new XElement(
-                        "entity",
-                        $"{schema.Solution.Prefix}_{t.Name}".ToLowerInvariant()))
-            )
-        );
-
-        client.Execute(new PublishXmlRequest
-        {
-            ParameterXml = xml.ToString()
-        });
-
-        Console.WriteLine("Customizations published.");
-    }
-
-    Console.WriteLine("Execution completed.");
     return 0;
 }
-catch (Exception ex)
+catch (SchemaException e) { Console.Error.WriteLine(e.Message); }
+catch (FileNotFoundException e) { Console.Error.WriteLine($"File missing: {e.FileName}"); }
+catch (YamlDotNet.Core.YamlException e) { Console.Error.WriteLine($"Invalid YAML at {e.Start}"); }
+catch (FaultException<OrganizationServiceFault> e)
 {
-    Console.Error.WriteLine($"Execution failed: {ex.Message}");
-    var inner = ex.InnerException;
-    while (inner != null)
-    {
-        Console.Error.WriteLine($"  Detail: {inner.Message}");
-        inner = inner.InnerException;
-    }
-    return 1;
+    Console.Error.WriteLine($"Dataverse fault {e.Detail.ErrorCode:X8}, activity {e.Detail.ActivityId}");
 }
+catch (Exception e) { Console.Error.WriteLine($"Execution failed ({e.GetType().Name}). Check input, configuration and permissions."); }
+return 1;

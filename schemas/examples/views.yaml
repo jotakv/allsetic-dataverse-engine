@@ -1,0 +1,46 @@
+version: 1
+solution:
+  name: AllseticLab
+  prefix: asl
+  publisher: AllseticLabPublisher
+tables:
+- name: Project
+  displayName: Project
+  pluralName: Projects
+  quickCreate: true
+  columns:
+  - name: Code
+    type: String
+    maxLength: 40
+    required: true
+  - name: CustomerCode
+    type: String
+    maxLength: 40
+  - name: Description
+    type: Memo
+    maxLength: 2000
+  - name: Budget
+    type: Money
+    precision: 2
+- name: Task
+  displayName: Task
+  pluralName: Tasks
+- name: Resource
+  displayName: Resource
+  pluralName: Resources
+views:
+- name: FundedProjects
+  table: Project
+  displayName: Funded projects
+  type: Public
+  description: Projects with a budget
+  columns:
+  - Name
+  - Budget
+  filter:
+  - attribute: Budget
+    operator: gt
+    value: 0
+  order:
+  - attribute: Name
+    direction: ascending

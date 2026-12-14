@@ -24,6 +24,7 @@ public class TableService
                 DisplayName = new Label(table.DisplayName, languageCode),
                 DisplayCollectionName = new Label(table.PluralName, languageCode),
                 OwnershipType = OwnershipTypes.UserOwned,
+                IsQuickCreateEnabled = table.QuickCreate,
                 IsActivity = false
             },
             PrimaryAttribute = new StringAttributeMetadata

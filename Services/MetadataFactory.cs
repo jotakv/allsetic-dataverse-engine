@@ -10,6 +10,8 @@ public static class MetadataFactory
     {
         AttributeMetadata metadata = column.Type.ToLowerInvariant() switch
         {
+            "choice" => new PicklistAttributeMetadata { OptionSet = Global() },
+            "multiselectchoice" => new MultiSelectPicklistAttributeMetadata { OptionSet = Global() },
             "string" => new StringAttributeMetadata
             {
                 MaxLength = column.MaxLength
@@ -63,6 +65,15 @@ public static class MetadataFactory
                 : column.DisplayName,
             languageCode
         );
+
+        if (column.Required is bool required)
+            metadata.RequiredLevel = new AttributeRequiredLevelManagedProperty(
+                required ? AttributeRequiredLevel.ApplicationRequired : AttributeRequiredLevel.None);
+
+        OptionSetMetadata Global() => new()
+        {
+            IsGlobal = true, Name = $"{prefix}_{column.GlobalChoice}".ToLowerInvariant()
+        };
 
         return metadata;
     }
