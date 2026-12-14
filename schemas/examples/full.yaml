@@ -1,0 +1,90 @@
+version: 1
+languageCode: 1033
+solution: { name: AllseticLab, prefix: asl, publisher: AllseticLabPublisher }
+tables:
+  - name: Project
+    displayName: Project
+    pluralName: Projects
+    quickCreate: true
+    columns:
+      - { name: Code, type: String, maxLength: 40, required: true }
+      - { name: CustomerCode, type: String, maxLength: 40 }
+      - { name: Description, type: Memo, maxLength: 2000 }
+      - { name: Budget, type: Money, precision: 2 }
+      - { name: Status, type: Choice, globalChoice: ProjectStatus }
+      - { name: Tags, type: MultiSelectChoice, globalChoice: ProjectTags }
+  - { name: Task, displayName: Task, pluralName: Tasks }
+  - { name: Resource, displayName: Resource, pluralName: Resources }
+choices:
+  - name: ProjectStatus
+    displayName: Project Status
+    description: Delivery stage
+    global: true
+    options:
+      - { label: Draft, value: 100000000, labels: { 3082: Borrador } }
+      - { label: Active, value: 100000001, labels: { 3082: Activo } }
+  - name: ProjectTags
+    options:
+      - { label: Internal, value: 100000000 }
+      - { label: External, value: 100000001 }
+relationships:
+  - { name: project_tasks, type: OneToMany, parent: Project, child: Task, lookup: ProjectId }
+  - name: project_resources
+    type: ManyToMany
+    table1: Project
+    table2: Resource
+    intersectEntity: ProjectResource
+    navigation1: Resources
+    navigation2: Projects
+keys:
+  - { name: CustomerProjectKey, table: Project, columns: [Code, CustomerCode] }
+forms:
+  - name: ProjectMain
+    type: Main
+    table: Project
+    displayName: Project details
+    tabs:
+      - name: General
+        sections:
+          - name: Information
+            columns: 2
+            fields: [Name, Code, Budget, Status, Description]
+            labels: { Code: Project code }
+            hidden: [Description]
+            required: [Code]
+  - name: ProjectQuick
+    type: QuickCreate
+    table: Project
+    tabs:
+      - name: General
+        sections:
+          - { name: Details, fields: [Name, Code] }
+  - name: ProjectSummary
+    type: QuickView
+    table: Project
+    tabs:
+      - name: General
+        sections:
+          - { name: Summary, fields: [Name, Status] }
+views:
+  - name: ActiveProjects
+    table: Project
+    displayName: Active projects (ASL)
+    type: Public
+    description: Active projects by name
+    columns: [Name, Budget, Status]
+    filter:
+      - { attribute: Status, operator: eq, value: 100000001 }
+    order:
+      - { attribute: Name, direction: ascending }
+  - name: TasksWithProjects
+    table: Task
+    type: System
+    columns: [Name]
+    links:
+      - { table: Project, alias: project, from: '$id', to: ProjectId, columns: [Name] }
+securityRoles:
+  - name: ASL Project Reader
+    privileges:
+      - { table: Project, read: BusinessUnit, delete: None }
+      - { table: Task, read: Basic }

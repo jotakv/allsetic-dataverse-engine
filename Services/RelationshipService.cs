@@ -38,7 +38,7 @@ public class RelationshipService
             Lookup = new LookupAttributeMetadata
             {
                 SchemaName = $"{prefix}_{relationship.Lookup}",
-                DisplayName = new Label(relationship.DisplayName, languageCode)
+                DisplayName = new Label(relationship.DisplayName.Length == 0 ? relationship.Lookup : relationship.DisplayName, languageCode)
             },
             SolutionUniqueName = solution.Name
         };

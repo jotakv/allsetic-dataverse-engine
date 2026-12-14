@@ -1,138 +1,112 @@
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
+using static SchemaValidator;
 
-public class ProvisioningService
+public sealed class ChangePlan
 {
-    private readonly IOrganizationService _service;
-
-    public ProvisioningService(IOrganizationService service)
+    readonly List<(string Status, string Name, Action? Run)> steps = [];
+    public void Add(string status, string name, Action? run = null) => steps.Add((status, name, run));
+    public void Execute(bool apply, bool approve)
     {
-        _service = service;
+        foreach (var s in steps) Console.WriteLine($"[{s.Status}] {s.Name}");
+        Check(!steps.Any(s => s.Status is "CONFLICT" or "UNSUPPORTED UPDATE"), "Resolve conflicts before applying");
+        if (!apply) return;
+        Check(approve || !steps.Any(s => s.Status == "UPDATE"), "Review diff and use --approve-updates");
+        int completed = 0;
+        try
+        {
+            foreach (var s in steps.Where(s => s.Run != null))
+            {
+                Console.WriteLine($"[RUN] {s.Name}");
+                s.Run!();
+                completed++;
+                Console.WriteLine($"[DONE] {s.Name}");
+            }
+        }
+        finally { Console.WriteLine($"Completed {completed}/{steps.Count(s => s.Run != null)} operations"); }
+    }
+}
+
+public sealed partial class ProvisioningService(IOrganizationService service)
+{
+    SchemaDefinition schema = null!;
+    SolutionDefinition Solution => schema.Solution;
+    int Lcid => schema.LanguageCode;
+    string Logical(string name) => $"{Solution.Prefix}_{name}".ToLowerInvariant();
+    string Physical(string name) => $"{Solution.Prefix}_{name}";
+    readonly Dictionary<string, EntityMetadata> existing = new();
+    ChangePlan plan = new();
+
+    EntityMetadata Read(string logical) => ((RetrieveEntityResponse)service.Execute(new RetrieveEntityRequest
+    {
+        LogicalName = logical,
+        EntityFilters = EntityFilters.All,
+        RetrieveAsIfPublished = true
+    })).EntityMetadata;
+
+    public void Execute(SchemaDefinition definition, bool apply, bool approve = false, bool publish = false)
+    {
+        schema = definition;
+        new SchemaValidator(schema).Validate();
+        plan = new();
+        existing.Clear();
+        var solutions = new SolutionService(service);
+        solutions.Prepare(Solution, plan);
+        var catalog = ((RetrieveAllEntitiesResponse)service.Execute(new RetrieveAllEntitiesRequest
+        {
+            EntityFilters = EntityFilters.Entity,
+            RetrieveAsIfPublished = true
+        })).EntityMetadata.Select(t => t.LogicalName).ToHashSet();
+        foreach (var t in schema.Tables)
+        {
+            var name = Logical(t.Name);
+            if (!catalog.Contains(name))
+                plan.Add("CREATE", name, () => new TableService(service).Create(t, Solution, Lcid));
+            else
+            {
+                var old = existing[t.Name] = Read(name);
+                var compatible = old.PrimaryNameAttribute == Logical(t.PrimaryName) && old.OwnershipType == OwnershipTypes.UserOwned &&
+                    (!t.QuickCreate || old.IsQuickCreateEnabled == true) && Same(old.DisplayName, t.DisplayName) &&
+                    Same(old.DisplayCollectionName, t.PluralName);
+                plan.Add(compatible ? "NO CHANGE" : "CONFLICT", name);
+            }
+        }
+        Choices();
+        foreach (var t in schema.Tables)
+            foreach (var c in t.Columns)
+            {
+                var desired = MetadataFactory.Create(c, Solution.Prefix, Lcid);
+                var old = existing.GetValueOrDefault(t.Name)?.Attributes.SingleOrDefault(a => a.LogicalName == Logical(c.Name));
+                var name = $"{Logical(t.Name)}.{Logical(c.Name)}";
+                if (old == null)
+                    plan.Add("CREATE", name, () => new ColumnService(service).Create(Logical(t.Name), desired, Solution.Name));
+                else if (old.GetType() != desired.GetType()) plan.Add("CONFLICT", name + " type");
+                else
+                {
+                    var changed = new List<string>();
+                    if (!Same(old.DisplayName, desired.DisplayName.LocalizedLabels.First().Label)) changed.Add("label");
+                    if (c.Required.HasValue && old.RequiredLevel?.Value != desired.RequiredLevel.Value) changed.Add("required");
+                    foreach (var prop in new[] { "MaxLength", "Precision", "MinValue", "MaxValue", "MaxSizeInKB", "Format" })
+                    {
+                        var p = desired.GetType().GetProperty(prop);
+                        if (p?.GetValue(desired) is object value && !Equals(value, p.GetValue(old))) changed.Add(prop);
+                    }
+                    if (desired is EnumAttributeMetadata e && ((EnumAttributeMetadata)old).OptionSet?.Name != e.OptionSet.Name)
+                        changed.Add("choice");
+                    plan.Add(changed.Count == 0 ? "NO CHANGE" : "UNSUPPORTED UPDATE", name + " " + string.Join(",", changed));
+                }
+            }
+        Relationships();
+        Keys();
+        UserInterface();
+        var roles = new RoleService(service);
+        foreach (var role in schema.SecurityRoles)
+            roles.Prepare(role, Solution.Name, plan, t => existing.GetValueOrDefault(t), t => Read(Logical(t)));
+        if (publish) plan.Add("PUBLISH", Solution.Name, () => solutions.Publish(schema.Tables.Select(t => Logical(t.Name)),
+            schema.Choices.Select(c => Logical(c.Name))));
+        plan.Execute(apply, approve);
     }
 
-    public void Execute(SchemaDefinition schema, bool apply)
-    {
-        var tables = new TableService(_service);
-        var columns = new ColumnService(_service);
-        var relationships = new RelationshipService(_service);
-
-        var prefix = schema.Solution.Prefix;
-
-        var catalog = (RetrieveAllEntitiesResponse)_service.Execute(
-            new RetrieveAllEntitiesRequest
-            {
-                EntityFilters = EntityFilters.Entity,
-                RetrieveAsIfPublished = true
-            }
-        );
-
-        var existingTables = catalog.EntityMetadata
-            .Select(t => t.LogicalName)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        // PHASE 1: TABLES
-        foreach (var table in schema.Tables)
-        {
-            var name = $"{prefix}_{table.Name}";
-
-            if (existingTables.Contains(name))
-            {
-                Console.WriteLine($"[EXISTS TABLE] {name}");
-                continue;
-            }
-
-            Console.WriteLine($"[CREATE TABLE] {name}");
-
-            if (apply)
-            {
-                tables.Create(table, schema.Solution, schema.LanguageCode);
-            }
-        }
-
-        // PHASE 2: COLUMNS
-        foreach (var table in schema.Tables)
-        {
-            var logicalName = $"{prefix}_{table.Name}".ToLowerInvariant();
-            var existingColumns = new HashSet<string>(
-                StringComparer.OrdinalIgnoreCase);
-
-            if (existingTables.Contains(logicalName) || apply)
-            {
-                var response = (RetrieveEntityResponse)_service.Execute(
-                    new RetrieveEntityRequest
-                    {
-                        LogicalName = logicalName,
-                        EntityFilters = EntityFilters.Attributes,
-                        RetrieveAsIfPublished = true
-                    });
-
-                existingColumns = response.EntityMetadata.Attributes
-                    .Select(a => a.LogicalName)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            }
-
-            foreach (var column in table.Columns)
-            {
-                var metadata = MetadataFactory.Create(
-                    column,
-                    prefix,
-                    schema.LanguageCode);
-
-                if (existingColumns.Contains(metadata.SchemaName))
-                {
-                    Console.WriteLine($"[EXISTS COLUMN] {metadata.SchemaName}");
-                    continue;
-                }
-
-                Console.WriteLine($"[CREATE COLUMN] {metadata.SchemaName}");
-
-                if (apply)
-                {
-                    columns.Create(logicalName, metadata, schema.Solution.Name);
-                }
-            }
-        }
-
-        // PHASE 3: RELATIONSHIPS
-        foreach (var relationship in schema.Relationships)
-        {
-            var child = $"{prefix}_{relationship.Child}".ToLowerInvariant();
-            var name = $"{prefix}_{relationship.Name}";
-            var exists = false;
-
-            if (existingTables.Contains(child) || apply)
-            {
-                var response = (RetrieveEntityResponse)_service.Execute(
-                    new RetrieveEntityRequest
-                    {
-                        LogicalName = child,
-                        EntityFilters = EntityFilters.Relationships,
-                        RetrieveAsIfPublished = true
-                    });
-
-                exists = response.EntityMetadata.ManyToOneRelationships
-                    .Any(r => string.Equals(
-                        r.SchemaName,
-                        name,
-                        StringComparison.OrdinalIgnoreCase));
-            }
-
-            if (exists)
-            {
-                Console.WriteLine($"[EXISTS RELATIONSHIP] {name}");
-                continue;
-            }
-
-            Console.WriteLine($"[CREATE RELATIONSHIP] {name}");
-
-            if (apply)
-            {
-                relationships.CreateOneToMany(
-                    relationship,
-                    schema.Solution,
-                    schema.LanguageCode);
-            }
-        }
-    }
+    bool Same(Label? label, string text) => label?.LocalizedLabels.Any(l => l.LanguageCode == Lcid && l.Label == text) == true;
 }

@@ -1,0 +1,43 @@
+version: 1
+solution:
+  name: AllseticLab
+  prefix: asl
+  publisher: AllseticLabPublisher
+tables:
+- name: Project
+  displayName: Project
+  pluralName: Projects
+  quickCreate: true
+  columns:
+  - name: Code
+    type: String
+    maxLength: 40
+    required: true
+  - name: CustomerCode
+    type: String
+    maxLength: 40
+  - name: Description
+    type: Memo
+    maxLength: 2000
+  - name: Budget
+    type: Money
+    precision: 2
+- name: Task
+  displayName: Task
+  pluralName: Tasks
+- name: Resource
+  displayName: Resource
+  pluralName: Resources
+relationships:
+- name: project_tasks
+  type: OneToMany
+  parent: Project
+  child: Task
+  lookup: ProjectId
+- name: project_resources
+  type: ManyToMany
+  table1: Project
+  table2: Resource
+  intersectEntity: ProjectResource
+  navigation1: Resources
+  navigation2: Projects
