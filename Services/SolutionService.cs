@@ -28,19 +28,44 @@ public sealed class SolutionService(IOrganizationService service)
         return ((CreateResponse)service.Execute(request)).id;
     }
 
-    Entity? Solution(string name) => Find("solution", ["publisherid", "ismanaged"], ("uniquename", name));
+    Entity? Solution(string name) => Find("solution", ["publisherid", "ismanaged", "uniquename", "friendlyname"], ("uniquename", name));
+    Entity? SolutionById(Guid id) => Find("solution", ["publisherid", "ismanaged", "uniquename", "friendlyname"], ("solutionid", id));
     Entity Publisher(Entity sol) => service.Retrieve("publisher", sol.GetAttributeValue<EntityReference>("publisherid").Id,
-        new ColumnSet("customizationprefix", "uniquename"));
+        new ColumnSet("customizationprefix", "uniquename", "friendlyname", "customizationoptionvalueprefix"));
 
     public void Prepare(SolutionDefinition s, ChangePlan plan)
     {
-        var sol = Solution(s.Name);
+        Entity? sol = null;
+        if (!string.IsNullOrWhiteSpace(s.Id))
+        {
+            Check(Guid.TryParse(s.Id, out var solId), $"Invalid solution.id: {s.Id}");
+            sol = SolutionById(solId);
+            Check(sol != null, $"Target solution Id '{s.Id}' was not found. Refusing to create a new solution.");
+        }
+        else
+        {
+            sol = Solution(s.Name);
+        }
+
         if (sol != null)
         {
             var pub = Publisher(sol);
-            Check(!sol.GetAttributeValue<bool>("ismanaged") && (string)pub["customizationprefix"] == s.Prefix &&
-                (s.Publisher == "" || (string)pub["uniquename"] == s.Publisher), "Managed solution or publisher mismatch");
-            plan.Add("EXISTS", s.Name);
+            var actualPrefix = (string)pub["customizationprefix"];
+            var pubUnique = pub.GetAttributeValue<string>("uniquename") ?? "";
+            var pubFriendly = pub.GetAttributeValue<string>("friendlyname") ?? "";
+            var actualUniqueName = sol.GetAttributeValue<string>("uniquename") ?? s.Name;
+
+            Check(!sol.GetAttributeValue<bool>("ismanaged") &&
+                string.Equals(actualPrefix, s.Prefix, StringComparison.OrdinalIgnoreCase) &&
+                (s.Publisher == "" ||
+                 string.Equals(pubUnique, s.Publisher, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(pubFriendly, s.Publisher, StringComparison.OrdinalIgnoreCase)),
+                $"Managed solution or publisher mismatch (Prefix='{actualPrefix}', Publisher='{pubFriendly}'/'{pubUnique}')");
+
+            if (!string.IsNullOrWhiteSpace(actualUniqueName))
+                s.Name = actualUniqueName;
+
+            plan.Add("EXISTS", $"{s.Name} (Id={sol.Id}, Publisher={pubFriendly}, Prefix={actualPrefix})");
             return;
         }
         Check(s.Publisher != "", "Solution missing. Declare solution.publisher to create it.");
@@ -61,6 +86,51 @@ public sealed class SolutionService(IOrganizationService service)
             new XElement("optionsets", choices.Select(n => new XElement("optionset", n))));
         if (xml.Descendants("entity").Any() || xml.Descendants("optionset").Any())
             service.Execute(new PublishXmlRequest { ParameterXml = xml.ToString() });
+    }
+
+    public (Guid SolutionId, string UniqueName, string FriendlyName, bool IsManaged, string PublisherName, string Prefix, int OptionValuePrefix, HashSet<Guid> EntityIds, HashSet<Guid> EntityIncludeAllIds, HashSet<Guid> OptionSetIds, HashSet<Guid> RoleIds, HashSet<Guid> FormIds, HashSet<Guid> ViewIds) InspectSolution(SolutionDefinition s)
+    {
+        Entity? sol = !string.IsNullOrWhiteSpace(s.Id) && Guid.TryParse(s.Id, out var solId)
+            ? SolutionById(solId)
+            : Solution(s.Name);
+
+        Check(sol != null, $"Target solution '{s.Name}' (Id='{s.Id}') not found.");
+        var pub = Publisher(sol!);
+        var uniqueName = sol!.GetAttributeValue<string>("uniquename") ?? "";
+        var friendlyName = sol.GetAttributeValue<string>("friendlyname") ?? "";
+        var isManaged = sol.GetAttributeValue<bool>("ismanaged");
+        var pubName = pub.GetAttributeValue<string>("friendlyname") ?? pub.GetAttributeValue<string>("uniquename") ?? "";
+        var prefix = pub.GetAttributeValue<string>("customizationprefix") ?? "";
+        var optPrefix = pub.GetAttributeValue<int>("customizationoptionvalueprefix");
+
+        var members = new QueryExpression("solutioncomponent") { ColumnSet = new ColumnSet("objectid", "componenttype", "rootcomponentbehavior") };
+        members.Criteria.AddCondition("solutionid", ConditionOperator.Equal, sol.Id);
+        members.Criteria.AddCondition("componenttype", ConditionOperator.In, 1, 9, 20, 26, 60);
+        var result = service.RetrieveMultiple(members);
+
+        var entityIds = new HashSet<Guid>();
+        var entityIncludeAllIds = new HashSet<Guid>();
+        var optionSetIds = new HashSet<Guid>();
+        var roleIds = new HashSet<Guid>();
+        var formIds = new HashSet<Guid>();
+        var viewIds = new HashSet<Guid>();
+        foreach (var row in result.Entities)
+        {
+            var objId = (Guid)row["objectid"];
+            var compType = row.GetAttributeValue<OptionSetValue>("componenttype").Value;
+            if (compType == 1)
+            {
+                entityIds.Add(objId);
+                var behavior = row.GetAttributeValue<OptionSetValue>("rootcomponentbehavior")?.Value ?? 0;
+                if (behavior == 0) entityIncludeAllIds.Add(objId);
+            }
+            else if (compType == 9) optionSetIds.Add(objId);
+            else if (compType == 20) roleIds.Add(objId);
+            else if (compType == 26) viewIds.Add(objId);
+            else if (compType == 60) formIds.Add(objId);
+        }
+
+        return (sol.Id, uniqueName, friendlyName, isManaged, pubName, prefix, optPrefix, entityIds, entityIncludeAllIds, optionSetIds, roleIds, formIds, viewIds);
     }
 
     public void Process(string name, bool export)

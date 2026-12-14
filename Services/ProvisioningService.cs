@@ -61,12 +61,13 @@ public sealed partial class ProvisioningService(IOrganizationService service)
         foreach (var t in schema.Tables)
         {
             var name = Logical(t.Name);
+            var expectedOwnership = TableService.ParseOwnership(t.Ownership);
             if (!catalog.Contains(name))
                 plan.Add("CREATE", name, () => new TableService(service).Create(t, Solution, Lcid));
             else
             {
                 var old = existing[t.Name] = Read(name);
-                var compatible = old.PrimaryNameAttribute == Logical(t.PrimaryName) && old.OwnershipType == OwnershipTypes.UserOwned &&
+                var compatible = old.PrimaryNameAttribute == Logical(t.PrimaryName) && old.OwnershipType == expectedOwnership &&
                     (!t.QuickCreate || old.IsQuickCreateEnabled == true) && Same(old.DisplayName, t.DisplayName) &&
                     Same(old.DisplayCollectionName, t.PluralName);
                 plan.Add(compatible ? "NO CHANGE" : "CONFLICT", name);
@@ -80,19 +81,45 @@ public sealed partial class ProvisioningService(IOrganizationService service)
                 var old = existing.GetValueOrDefault(t.Name)?.Attributes.SingleOrDefault(a => a.LogicalName == Logical(c.Name));
                 var name = $"{Logical(t.Name)}.{Logical(c.Name)}";
                 if (old == null)
-                    plan.Add("CREATE", name, () => new ColumnService(service).Create(Logical(t.Name), desired, Solution.Name));
+                {
+                    var tableDef = t;
+                    var colDef = c;
+                    plan.Add("CREATE", name, () =>
+                    {
+                        var attrToCreate = desired;
+                        if (!string.IsNullOrWhiteSpace(colDef.DefaultOption) && !string.IsNullOrWhiteSpace(colDef.GlobalChoice))
+                        {
+                            var globalName = Logical(colDef.GlobalChoice);
+                            var retrieved = ((RetrieveOptionSetResponse)service.Execute(new RetrieveOptionSetRequest
+                            {
+                                Name = globalName,
+                                RetrieveAsIfPublished = true
+                            })).OptionSetMetadata as OptionSetMetadata;
+
+                            if (retrieved != null)
+                            {
+                                attrToCreate = MetadataFactory.Create(
+                                    colDef,
+                                    Solution.Prefix,
+                                    Lcid,
+                                    new Dictionary<string, OptionSetMetadata>(StringComparer.OrdinalIgnoreCase) { [globalName] = retrieved });
+                            }
+                        }
+                        new ColumnService(service).Create(Logical(tableDef.Name), attrToCreate, Solution.Name);
+                    });
+                }
                 else if (old.GetType() != desired.GetType()) plan.Add("CONFLICT", name + " type");
                 else
                 {
                     var changed = new List<string>();
                     if (!Same(old.DisplayName, desired.DisplayName.LocalizedLabels.First().Label)) changed.Add("label");
                     if (c.Required.HasValue && old.RequiredLevel?.Value != desired.RequiredLevel.Value) changed.Add("required");
-                    foreach (var prop in new[] { "MaxLength", "Precision", "MinValue", "MaxValue", "MaxSizeInKB", "Format" })
+                    foreach (var prop in new[] { "MaxLength", "Precision", "MinValue", "MaxValue", "MaxSizeInKB", "Format", "AutoNumberFormat" })
                     {
                         var p = desired.GetType().GetProperty(prop);
                         if (p?.GetValue(desired) is object value && !Equals(value, p.GetValue(old))) changed.Add(prop);
                     }
-                    if (desired is EnumAttributeMetadata e && ((EnumAttributeMetadata)old).OptionSet?.Name != e.OptionSet.Name)
+                    if (desired is EnumAttributeMetadata e && e.OptionSet.IsGlobal == true && ((EnumAttributeMetadata)old).OptionSet?.Name != e.OptionSet.Name)
                         changed.Add("choice");
                     plan.Add(changed.Count == 0 ? "NO CHANGE" : "UNSUPPORTED UPDATE", name + " " + string.Join(",", changed));
                 }

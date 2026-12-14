@@ -1,0 +1,273 @@
+version: 1
+
+languageCode: 1033
+
+imports:
+  - caseflow.yaml
+
+securityRoles:
+
+  # 1. Administrative Case Officer
+  - name: CaseFlow - Officer
+    privileges:
+      - table: requesttype
+        read: Global
+        appendTo: Global
+      - table: assignmentrule
+        read: Global
+      - table: request
+        create: Local
+        read: Deep
+        write: Local
+        append: Local
+        appendTo: Deep
+        assign: Local
+        share: Local
+      - table: workitem
+        create: Local
+        read: Deep
+        write: Local
+        append: Local
+        appendTo: Deep
+        assign: Local
+        share: Local
+      - table: workreport
+        read: Deep
+      - table: informationrequest
+        create: Local
+        read: Deep
+        write: Local
+        append: Local
+        appendTo: Deep
+        assign: Local
+        share: Local
+      - table: informationresponse
+        read: Deep
+      - table: assignment
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+      - table: statushistory
+        create: Global
+        read: Global
+        append: Global
+      - table: review
+        read: Global
+      - table: resolution
+        read: Global
+      - table: communicationlog
+        read: Global
+
+  # 2. Field / Technical Execution Specialist
+  - name: CaseFlow - Technician
+    privileges:
+      - table: requesttype
+        read: Global
+      - table: request
+        read: Local
+      - table: workitem
+        read: Local
+        write: Basic
+        append: Basic
+        appendTo: Local
+      - table: workreport
+        create: Basic
+        read: Local
+        write: Basic
+        append: Basic
+        appendTo: Basic
+      - table: informationrequest
+        read: Local
+      - table: informationresponse
+        read: Local
+      - table: assignment
+        read: Global
+      - table: review
+        read: Global
+      - table: statushistory
+        read: Global
+
+  # 3. Technical Report Reviewer
+  - name: CaseFlow - Reviewer
+    privileges:
+      - table: requesttype
+        read: Global
+      - table: request
+        read: Deep
+      - table: workitem
+        read: Deep
+        write: Local
+      - table: workreport
+        read: Deep
+        write: Local
+        appendTo: Deep
+      - table: review
+        create: Global
+        read: Global
+        append: Global
+      - table: assignment
+        read: Global
+      - table: statushistory
+        read: Global
+
+  # 4. Final Decision Approver
+  - name: CaseFlow - Approver
+    privileges:
+      - table: requesttype
+        read: Global
+      - table: request
+        read: Deep
+        write: Local
+        appendTo: Deep
+      - table: workitem
+        read: Deep
+      - table: workreport
+        read: Deep
+      - table: review
+        read: Global
+      - table: informationrequest
+        read: Deep
+      - table: informationresponse
+        read: Deep
+      - table: assignment
+        read: Global
+      - table: resolution
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+      - table: statushistory
+        create: Global
+        read: Global
+        append: Global
+
+  # 5. Power Pages / Automation / Integration Service Role
+  - name: CaseFlow - Portal & Integration
+    privileges:
+      - table: requesttype
+        read: Global
+        appendTo: Global
+      - table: assignmentrule
+        read: Global
+      - table: request
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+        assign: Global
+      - table: workitem
+        read: Global
+        appendTo: Global
+      - table: informationrequest
+        read: Global
+        write: Global
+        appendTo: Global
+      - table: informationresponse
+        create: Global
+        read: Global
+        append: Global
+      - table: assignment
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+      - table: statushistory
+        create: Global
+        read: Global
+        append: Global
+      - table: communicationlog
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+      - table: resolution
+        read: Global
+
+  # 6. CaseFlow Functional Administrator
+  - name: CaseFlow - Administrator
+    privileges:
+      - table: requesttype
+        create: Global
+        read: Global
+        write: Global
+        delete: Global
+        append: Global
+        appendTo: Global
+      - table: assignmentrule
+        create: Global
+        read: Global
+        write: Global
+        delete: Global
+        append: Global
+        appendTo: Global
+      - table: request
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+        assign: Global
+        share: Global
+      - table: workitem
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+        assign: Global
+        share: Global
+      - table: workreport
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+        assign: Global
+        share: Global
+      - table: informationrequest
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+        assign: Global
+        share: Global
+      - table: informationresponse
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+        assign: Global
+        share: Global
+      - table: assignment
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+      - table: review
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+      - table: resolution
+        create: Global
+        read: Global
+        write: Global
+        append: Global
+        appendTo: Global
+      - table: statushistory
+        create: Global
+        read: Global
+        append: Global
+      - table: communicationlog
+        create: Global
+        read: Global
+        write: Global
+        append: Global

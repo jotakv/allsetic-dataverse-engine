@@ -56,14 +56,17 @@ public sealed partial class ProvisioningService
             else plan.Add("EXISTS", name);
             foreach (var o in desired.Options)
             {
-                var current = old.Options.SingleOrDefault(x => x.Value == o.Value);
-                var key = $"{name}[{o.Value}]";
+                var primaryText = o.Label.LocalizedLabels.First(l => l.LanguageCode == Lcid).Label;
+                var current = o.Value.HasValue
+                    ? old.Options.SingleOrDefault(x => x.Value == o.Value)
+                    : old.Options.FirstOrDefault(x => x.Label.LocalizedLabels.Any(l => l.LanguageCode == Lcid && string.Equals(l.Label, primaryText, StringComparison.OrdinalIgnoreCase)));
+                var key = o.Value.HasValue ? $"{name}[{o.Value}]" : $"{name}[{primaryText}]";
                 if (current == null)
                     plan.Add("CREATE", key, () => service.Execute(new InsertOptionValueRequest
                     { OptionSetName = name, Label = o.Label, Value = o.Value, SolutionUniqueName = Solution.Name }));
                 else if (o.Label.LocalizedLabels.Any(l => !current.Label.LocalizedLabels.Any(x => x.LanguageCode == l.LanguageCode && x.Label == l.Label)))
                     plan.Add("UPDATE", key + " labels", () => service.Execute(new UpdateOptionValueRequest
-                    { OptionSetName = name, Value = o.Value!.Value, Label = o.Label, MergeLabels = true, SolutionUniqueName = Solution.Name }));
+                    { OptionSetName = name, Value = current.Value!.Value, Label = o.Label, MergeLabels = true, SolutionUniqueName = Solution.Name }));
                 else plan.Add("NO CHANGE", key);
             }
         }
@@ -71,6 +74,7 @@ public sealed partial class ProvisioningService
 
     void Relationships()
     {
+        var customTableNames = schema.Tables.Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         AssociatedMenuConfiguration Menu(string text) => new()
         {
             Behavior = text == "" ? AssociatedMenuBehavior.UseCollectionName : AssociatedMenuBehavior.UseLabel,
@@ -86,10 +90,11 @@ public sealed partial class ProvisioningService
             {
                 var child = existing.GetValueOrDefault(r.Child);
                 var old = child?.ManyToOneRelationships.SingleOrDefault(Match);
-                if (old != null) plan.Add(old.ReferencedEntity == Logical(r.Parent) && old.ReferencingAttribute == Logical(r.Lookup)
+                var expectedParent = RelationshipService.ResolveParentLogicalName(r, Solution.Prefix, customTableNames);
+                if (old != null) plan.Add(old.ReferencedEntity == expectedParent && old.ReferencingAttribute == Logical(r.Lookup)
                     ? "NO CHANGE" : "CONFLICT", name);
                 else if (child?.Attributes.Any(a => a.LogicalName == Logical(r.Lookup)) == true) plan.Add("CONFLICT", r.Lookup);
-                else plan.Add("CREATE", name, () => new RelationshipService(service).CreateOneToMany(r, Solution, Lcid));
+                else plan.Add("CREATE", name, () => new RelationshipService(service).CreateOneToMany(r, Solution, Lcid, customTableNames));
                 continue;
             }
             var prior = existing.GetValueOrDefault(r.Table1)?.ManyToManyRelationships.SingleOrDefault(Match);
@@ -124,6 +129,7 @@ public sealed partial class ProvisioningService
         foreach (var k in schema.Keys)
         {
             var name = Physical(k.Name);
+            var displayName = string.IsNullOrWhiteSpace(k.DisplayName) ? k.Name : k.DisplayName;
             var columns = k.Columns.Select(Logical).ToArray();
             EntityKeyMetadata? Find(EntityMetadata? t) => t?.Keys?.SingleOrDefault(x =>
                 string.Equals(x.SchemaName, name, StringComparison.OrdinalIgnoreCase));
@@ -139,7 +145,7 @@ public sealed partial class ProvisioningService
                 {
                     SolutionUniqueName = Solution.Name,
                     EntityName = table,
-                    EntityKey = new EntityKeyMetadata { SchemaName = name, DisplayName = new Label(k.Name, Lcid), KeyAttributes = columns }
+                    EntityKey = new EntityKeyMetadata { SchemaName = name, DisplayName = new Label(displayName, Lcid), KeyAttributes = columns }
                 })).EntityKeyId;
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 while (timer.Elapsed < TimeSpan.FromMinutes(5))

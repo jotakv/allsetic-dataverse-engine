@@ -1,0 +1,1010 @@
+version: 1
+
+languageCode: 1033
+
+solution:
+  name: CaseFlow
+  id: 0bc6ef74-5af6-f111-a2ce-6045bd8c2903
+  publisher: Allsetic
+  prefix: al
+
+choices:
+
+  - name: requeststatus
+    displayName: Request Status
+    global: true
+    options:
+      - label: Draft
+      - label: Submitted
+      - label: Assigned to Officer
+      - label: In Review
+      - label: More Information Required
+      - label: Assigned to Technician
+      - label: In Progress
+      - label: Work Completed
+      - label: Returned to Technician
+      - label: Pending Final Decision
+      - label: Approved
+      - label: Rejected
+      - label: Closed
+
+  - name: priority
+    displayName: Priority
+    global: true
+    options:
+      - label: Low
+      - label: Normal
+      - label: High
+      - label: Urgent
+
+  - name: assignmentrole
+    displayName: Assignment Role
+    global: true
+    options:
+      - label: Officer
+      - label: Technician
+      - label: Approver
+      - label: Reviewer
+
+  - name: assignmentstatus
+    displayName: Assignment Status
+    global: true
+    options:
+      - label: Active
+      - label: Completed
+      - label: Superseded
+      - label: Cancelled
+
+  - name: workitemstatus
+    displayName: Work Item Status
+    global: true
+    options:
+      - label: Pending
+      - label: Assigned
+      - label: In Progress
+      - label: Submitted
+      - label: Returned
+      - label: Accepted
+      - label: Cancelled
+
+  - name: reportstatus
+    displayName: Report Status
+    global: true
+    options:
+      - label: Draft
+      - label: Submitted
+      - label: Accepted
+      - label: Superseded
+
+  - name: workresult
+    displayName: Work Result
+    global: true
+    options:
+      - label: Positive
+      - label: Negative
+      - label: Conditional
+      - label: Inconclusive
+
+  - name: reviewdecision
+    displayName: Review Decision
+    global: true
+    options:
+      - label: Accepted
+      - label: Returned for Correction
+
+  - name: decision
+    displayName: Decision
+    global: true
+    options:
+      - label: Approved
+      - label: Rejected
+
+  - name: informationstatus
+    displayName: Information Status
+    global: true
+    options:
+      - label: Open
+      - label: Responded
+      - label: Cancelled
+      - label: Expired
+
+  - name: deliverystatus
+    displayName: Delivery Status
+    global: true
+    options:
+      - label: Pending
+      - label: Processing
+      - label: Sent
+      - label: Failed
+      - label: Suppressed
+
+  - name: channel
+    displayName: Channel
+    global: true
+    options:
+      - label: Power Pages
+      - label: Model-driven App
+      - label: Canvas App
+      - label: Power Automate
+      - label: Integration
+      - label: Administration
+
+tables:
+
+  # 6.1 Request Type
+  - name: requesttype
+    displayName: Request Type
+    pluralName: Request Types
+    ownership: OrganizationOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 100
+    primaryNameRequired: true
+    columns:
+      - name: code
+        displayName: Code
+        type: String
+        maxLength: 50
+        required: true
+      - name: description
+        displayName: Description
+        type: Memo
+        maxLength: 4000
+      - name: isactive
+        displayName: Isactive
+        type: Boolean
+        required: true
+      - name: portalenabled
+        displayName: Portalenabled
+        type: Boolean
+        required: true
+      - name: requirestechnicalwork
+        displayName: Requirestechnicalwork
+        type: Boolean
+        required: true
+      - name: requiresfinaldecision
+        displayName: Requiresfinaldecision
+        type: Boolean
+        required: true
+      - name: allowsadditionalinfo
+        displayName: Allowsadditionalinfo
+        type: Boolean
+        required: true
+      - name: offlineeligible
+        displayName: Offlineeligible
+        type: Boolean
+        required: true
+      - name: defaultpriority
+        displayName: Defaultpriority
+        type: Choice
+        globalChoice: priority
+      - name: sortorder
+        displayName: Sortorder
+        type: Integer
+        minValue: -2147483648
+        maxValue: 2147483647
+      - name: validfrom
+        displayName: Valid From
+        type: DateTime
+        format: DateOnly
+      - name: validto
+        displayName: Valid To
+        type: DateTime
+        format: DateOnly
+
+  # 6.2 Request
+  - name: request
+    displayName: Request
+    pluralName: Requests
+    ownership: UserOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: requestnumber
+        displayName: Request Number
+        type: Autonumber
+        maxLength: 100
+        autoNumberFormat: "CF-{SEQNUM:6}"
+      - name: description
+        displayName: Description
+        type: Memo
+        maxLength: 4000
+        required: true
+      - name: requeststatus
+        displayName: Requeststatus
+        type: Choice
+        globalChoice: requeststatus
+        defaultOption: Draft
+      - name: priority
+        displayName: Priority
+        type: Choice
+        globalChoice: priority
+        defaultOption: Normal
+      - name: sourcechannel
+        displayName: Sourcechannel
+        type: Choice
+        globalChoice: channel
+      - name: routingkey
+        displayName: Routingkey
+        type: String
+        maxLength: 100
+      - name: receivedon
+        displayName: Received On
+        type: DateTime
+        format: DateAndTime
+      - name: submittedon
+        displayName: Submitted On
+        type: DateTime
+        format: DateAndTime
+      - name: laststatuschangedon
+        displayName: Last Status Changed On
+        type: DateTime
+        format: DateAndTime
+      - name: resolvedon
+        displayName: Resolved On
+        type: DateTime
+        format: DateAndTime
+      - name: closedon
+        displayName: Closed On
+        type: DateTime
+        format: DateAndTime
+      - name: externalreference
+        displayName: Externalreference
+        type: String
+        maxLength: 100
+
+  # 6.3 Assignment
+  - name: assignment
+    displayName: Assignment
+    pluralName: Assignments
+    ownership: OrganizationOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: assignmentrole
+        displayName: Assignment Role
+        type: Choice
+        globalChoice: assignmentrole
+      - name: assignedon
+        displayName: Assigned On
+        type: DateTime
+        format: DateAndTime
+      - name: endedon
+        displayName: Ended On
+        type: DateTime
+        format: DateAndTime
+      - name: assignmentstatus
+        displayName: Assignment Status
+        type: Choice
+        globalChoice: assignmentstatus
+      - name: reason
+        displayName: Reason
+        type: Memo
+        maxLength: 4000
+      - name: assignmentkey
+        displayName: Assignment Key
+        type: String
+        maxLength: 200
+      - name: sequence
+        displayName: Sequence
+        type: Integer
+        minValue: 0
+        maxValue: 1000000
+
+  # 6.4 Work Item (Note: al_workitemtype intentionally omitted until Choice options are formally specified)
+  - name: workitem
+    displayName: Work Item
+    pluralName: Work Items
+    ownership: UserOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: description
+        displayName: Description
+        type: Memo
+        maxLength: 4000
+      - name: workitemstatus
+        displayName: Work Item Status
+        type: Choice
+        globalChoice: workitemstatus
+      - name: priority
+        displayName: Priority
+        type: Choice
+        globalChoice: priority
+      - name: assignedon
+        displayName: Assigned On
+        type: DateTime
+        format: DateAndTime
+      - name: startedon
+        displayName: Started On
+        type: DateTime
+        format: DateAndTime
+      - name: dueon
+        displayName: Due On
+        type: DateTime
+        format: DateAndTime
+      - name: submittedon
+        displayName: Submitted On
+        type: DateTime
+        format: DateAndTime
+      - name: completedon
+        displayName: Completed On
+        type: DateTime
+        format: DateAndTime
+      - name: offlineeligible
+        displayName: Offline Eligible
+        type: Boolean
+      - name: sequence
+        displayName: Sequence
+        type: Integer
+        minValue: 0
+        maxValue: 1000000
+      - name: requiresreview
+        displayName: Requires Review
+        type: Boolean
+
+  # 6.5 Work Report
+  - name: workreport
+    displayName: Work Report
+    pluralName: Work Reports
+    ownership: UserOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: versionnumber
+        displayName: Version Number
+        type: Integer
+        minValue: 1
+        maxValue: 1000000
+        required: true
+      - name: reportstatus
+        displayName: Report Status
+        type: Choice
+        globalChoice: reportstatus
+      - name: result
+        displayName: Result
+        type: Choice
+        globalChoice: workresult
+      - name: summary
+        displayName: Summary
+        type: String
+        maxLength: 250
+      - name: findings
+        displayName: Findings
+        type: Memo
+        maxLength: 4000
+      - name: recommendation
+        displayName: Recommendation
+        type: Memo
+        maxLength: 4000
+      - name: submittedon
+        displayName: Submitted On
+        type: DateTime
+        format: DateAndTime
+      - name: clientoperationid
+        displayName: Client Operation ID
+        type: String
+        maxLength: 100
+
+  # 6.6 Review
+  - name: review
+    displayName: Review
+    pluralName: Reviews
+    ownership: OrganizationOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: reviewdecision
+        displayName: Review Decision
+        type: Choice
+        globalChoice: reviewdecision
+      - name: comments
+        displayName: Comments
+        type: Memo
+        maxLength: 4000
+      - name: returnreason
+        displayName: Return Reason
+        type: Memo
+        maxLength: 4000
+      - name: reviewedon
+        displayName: Reviewed On
+        type: DateTime
+        format: DateAndTime
+
+  # 6.7 Resolution
+  - name: resolution
+    displayName: Resolution
+    pluralName: Resolutions
+    ownership: OrganizationOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: decision
+        displayName: Decision
+        type: Choice
+        globalChoice: decision
+      - name: reason
+        displayName: Reason
+        type: Memo
+        maxLength: 4000
+      - name: publicmessage
+        displayName: Public Message
+        type: Memo
+        maxLength: 4000
+      - name: internalnotes
+        displayName: Internal Notes
+        type: Memo
+        maxLength: 4000
+      - name: decidedon
+        displayName: Decided On
+        type: DateTime
+        format: DateAndTime
+      - name: effectivefrom
+        displayName: Effective From
+        type: DateTime
+        format: DateOnly
+      - name: effectiveto
+        displayName: Effective To
+        type: DateTime
+        format: DateOnly
+      - name: versionnumber
+        displayName: Version Number
+        type: Integer
+        minValue: 1
+        maxValue: 1000000
+      - name: iscurrent
+        displayName: Is Current
+        type: Boolean
+
+  # 6.8 Status History
+  - name: statushistory
+    displayName: Status History
+    pluralName: Status Histories
+    ownership: OrganizationOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: fromstatus
+        displayName: From Status
+        type: Choice
+        globalChoice: requeststatus
+      - name: tostatus
+        displayName: To Status
+        type: Choice
+        globalChoice: requeststatus
+      - name: action
+        displayName: Action
+        type: String
+        maxLength: 100
+      - name: reason
+        displayName: Reason
+        type: Memo
+        maxLength: 4000
+      - name: actorchannel
+        displayName: Actor Channel
+        type: Choice
+        globalChoice: channel
+      - name: changedon
+        displayName: Changed On
+        type: DateTime
+        format: DateAndTime
+      - name: correlationid
+        displayName: Correlation ID
+        type: String
+        maxLength: 100
+      - name: operationkey
+        displayName: Operation Key
+        type: String
+        maxLength: 200
+      - name: sequence
+        displayName: Sequence
+        type: Integer
+        minValue: 0
+        maxValue: 1000000
+
+  # 6.9 Information Request
+  - name: informationrequest
+    displayName: Information Request
+    pluralName: Information Requests
+    ownership: UserOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: question
+        displayName: Question
+        type: Memo
+        maxLength: 4000
+      - name: reason
+        displayName: Reason
+        type: Memo
+        maxLength: 4000
+      - name: publicinstruction
+        displayName: Public Instruction
+        type: Memo
+        maxLength: 4000
+      - name: requestedon
+        displayName: Requested On
+        type: DateTime
+        format: DateAndTime
+      - name: dueon
+        displayName: Due On
+        type: DateTime
+        format: DateAndTime
+      - name: informationstatus
+        displayName: Information Status
+        type: Choice
+        globalChoice: informationstatus
+      - name: closedon
+        displayName: Closed On
+        type: DateTime
+        format: DateAndTime
+
+  # 6.10 Information Response
+  - name: informationresponse
+    displayName: Information Response
+    pluralName: Information Responses
+    ownership: UserOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: response
+        displayName: Response
+        type: Memo
+        maxLength: 4000
+      - name: submittedon
+        displayName: Submitted On
+        type: DateTime
+        format: DateAndTime
+      - name: submissionchannel
+        displayName: Submission Channel
+        type: Choice
+        globalChoice: channel
+
+  # 6.11 Communication Log
+  - name: communicationlog
+    displayName: Communication Log
+    pluralName: Communication Logs
+    ownership: OrganizationOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: eventtype
+        displayName: Event Type
+        type: Choice
+        options:
+          - label: Submitted
+          - label: Assigned
+          - label: InformationRequested
+          - label: Resolved
+          - label: Closed
+      - name: channel
+        displayName: Channel
+        type: Choice
+        globalChoice: channel
+      - name: recipientemail
+        displayName: Recipient Email
+        type: Email
+        maxLength: 200
+      - name: templatecode
+        displayName: Template Code
+        type: String
+        maxLength: 100
+      - name: idempotencykey
+        displayName: Idempotency Key
+        type: String
+        maxLength: 200
+        required: true
+      - name: deliverystatus
+        displayName: Delivery Status
+        type: Choice
+        globalChoice: deliverystatus
+      - name: attemptcount
+        displayName: Attempt Count
+        type: Integer
+        minValue: 0
+        maxValue: 1000000
+      - name: lastattempton
+        displayName: Last Attempt On
+        type: DateTime
+        format: DateAndTime
+      - name: senton
+        displayName: Sent On
+        type: DateTime
+        format: DateAndTime
+      - name: externalmessageid
+        displayName: External Message ID
+        type: String
+        maxLength: 200
+      - name: errorcategory
+        displayName: Error Category
+        type: Choice
+        options:
+          - label: Transient
+          - label: Functional
+          - label: Authorization
+          - label: Contract
+          - label: Unknown
+      - name: errordetail
+        displayName: Error Detail
+        type: Memo
+        maxLength: 4000
+      - name: correlationid
+        displayName: Correlation ID
+        type: String
+        maxLength: 100
+
+  # 6.12 Assignment Rule
+  - name: assignmentrule
+    displayName: Assignment Rule
+    pluralName: Assignment Rules
+    ownership: OrganizationOwned
+    primaryName: name
+    primaryNameDisplayName: Name
+    primaryNameMaxLength: 150
+    primaryNameRequired: true
+    columns:
+      - name: assignmentrole
+        displayName: Assignment Role
+        type: Choice
+        globalChoice: assignmentrole
+      - name: routingkey
+        displayName: Routing Key
+        type: String
+        maxLength: 100
+      - name: sortorder
+        displayName: Sort Order
+        type: Integer
+        minValue: 0
+        maxValue: 1000000
+      - name: isactive
+        displayName: Is Active
+        type: Boolean
+      - name: validfrom
+        displayName: Valid From
+        type: DateTime
+        format: DateOnly
+      - name: validto
+        displayName: Valid To
+        type: DateTime
+        format: DateOnly
+      - name: description
+        displayName: Description
+        type: Memo
+        maxLength: 4000
+
+relationships:
+
+  # Request Type lookups
+  - name: team_requesttype_defaultofficer
+    type: OneToMany
+    parent: team
+    parentIsStandard: true
+    child: requesttype
+    lookup: defaultofficerteamid
+    displayName: Default Officer Team
+    deleteBehavior: RemoveLink
+
+  - name: team_requesttype_defaultapprover
+    type: OneToMany
+    parent: team
+    parentIsStandard: true
+    child: requesttype
+    lookup: defaultapproverteamid
+    displayName: Default Approver Team
+    deleteBehavior: RemoveLink
+
+  # Request relationships
+  - name: requesttype_request
+    type: OneToMany
+    parent: requesttype
+    child: request
+    lookup: requesttypeid
+    displayName: Request Type
+    required: true
+    deleteBehavior: Restrict
+
+  - name: contact_request_applicant
+    type: OneToMany
+    parent: contact
+    parentIsStandard: true
+    child: request
+    lookup: applicantcontactid
+    displayName: Applicant Contact
+    deleteBehavior: Restrict
+
+  - name: account_request_applicant
+    type: OneToMany
+    parent: account
+    parentIsStandard: true
+    child: request
+    lookup: applicantaccountid
+    displayName: Applicant Account
+    deleteBehavior: Restrict
+
+  # Assignment relationships
+  - name: request_assignment
+    type: OneToMany
+    parent: request
+    child: assignment
+    lookup: requestid
+    displayName: Request
+    required: true
+    deleteBehavior: Restrict
+
+  - name: workitem_assignment
+    type: OneToMany
+    parent: workitem
+    child: assignment
+    lookup: workitemid
+    displayName: Work Item
+    deleteBehavior: Restrict
+
+  - name: systemuser_assignment_assignee
+    type: OneToMany
+    parent: systemuser
+    parentIsStandard: true
+    child: assignment
+    lookup: assigneeuserid
+    displayName: Assignee User
+    deleteBehavior: RemoveLink
+
+  - name: team_assignment_assignee
+    type: OneToMany
+    parent: team
+    parentIsStandard: true
+    child: assignment
+    lookup: assigneeteamid
+    displayName: Assignee Team
+    deleteBehavior: RemoveLink
+
+  - name: systemuser_assignment_assignedby
+    type: OneToMany
+    parent: systemuser
+    parentIsStandard: true
+    child: assignment
+    lookup: assignedbyuserid
+    displayName: Assigned By User
+    deleteBehavior: RemoveLink
+
+  # Work Item relationships
+  - name: request_workitem
+    type: OneToMany
+    parent: request
+    child: workitem
+    lookup: requestid
+    displayName: Request
+    required: true
+    deleteBehavior: Restrict
+
+  # Work Report relationships
+  - name: workitem_workreport
+    type: OneToMany
+    parent: workitem
+    child: workreport
+    lookup: workitemid
+    displayName: Work Item
+    required: true
+    deleteBehavior: Restrict
+
+  - name: systemuser_workreport_author
+    type: OneToMany
+    parent: systemuser
+    parentIsStandard: true
+    child: workreport
+    lookup: authoruserid
+    displayName: Author User
+    deleteBehavior: RemoveLink
+
+  - name: workreport_supersedes_workreport
+    type: OneToMany
+    parent: workreport
+    child: workreport
+    lookup: supersedesreportid
+    displayName: Supersedes Report
+    deleteBehavior: RemoveLink
+
+  # Review relationships
+  - name: workreport_review
+    type: OneToMany
+    parent: workreport
+    child: review
+    lookup: workreportid
+    displayName: Work Report
+    required: true
+    deleteBehavior: Restrict
+
+  - name: systemuser_review_reviewer
+    type: OneToMany
+    parent: systemuser
+    parentIsStandard: true
+    child: review
+    lookup: revieweruserid
+    displayName: Reviewer User
+    deleteBehavior: RemoveLink
+
+  # Resolution relationships
+  - name: request_resolution
+    type: OneToMany
+    parent: request
+    child: resolution
+    lookup: requestid
+    displayName: Request
+    required: true
+    deleteBehavior: Restrict
+
+  - name: systemuser_resolution_decidedby
+    type: OneToMany
+    parent: systemuser
+    parentIsStandard: true
+    child: resolution
+    lookup: decidedbyuserid
+    displayName: Decided By User
+    deleteBehavior: RemoveLink
+
+  - name: resolution_supersedes_resolution
+    type: OneToMany
+    parent: resolution
+    child: resolution
+    lookup: supersedesresolutionid
+    displayName: Supersedes Resolution
+    deleteBehavior: RemoveLink
+
+  # Status History relationships
+  - name: request_statushistory
+    type: OneToMany
+    parent: request
+    child: statushistory
+    lookup: requestid
+    displayName: Request
+    required: true
+    deleteBehavior: Restrict
+
+  - name: systemuser_statushistory_actor
+    type: OneToMany
+    parent: systemuser
+    parentIsStandard: true
+    child: statushistory
+    lookup: actoruserid
+    displayName: Actor User
+    deleteBehavior: RemoveLink
+
+  - name: contact_statushistory_actor
+    type: OneToMany
+    parent: contact
+    parentIsStandard: true
+    child: statushistory
+    lookup: actorcontactid
+    displayName: Actor Contact
+    deleteBehavior: Restrict
+
+  # Information Request relationships
+  - name: request_informationrequest
+    type: OneToMany
+    parent: request
+    child: informationrequest
+    lookup: requestid
+    displayName: Request
+    required: true
+    deleteBehavior: Restrict
+
+  - name: systemuser_informationrequest_requestedby
+    type: OneToMany
+    parent: systemuser
+    parentIsStandard: true
+    child: informationrequest
+    lookup: requestedbyuserid
+    displayName: Requested By User
+    deleteBehavior: RemoveLink
+
+  # Information Response relationships
+  - name: informationrequest_informationresponse
+    type: OneToMany
+    parent: informationrequest
+    child: informationresponse
+    lookup: informationrequestid
+    displayName: Information Request
+    required: true
+    deleteBehavior: Restrict
+
+  - name: contact_informationresponse_responder
+    type: OneToMany
+    parent: contact
+    parentIsStandard: true
+    child: informationresponse
+    lookup: respondercontactid
+    displayName: Responder Contact
+    deleteBehavior: Restrict
+
+  # Communication Log relationships
+  - name: request_communicationlog
+    type: OneToMany
+    parent: request
+    child: communicationlog
+    lookup: requestid
+    displayName: Request
+    required: true
+    deleteBehavior: Restrict
+
+  - name: contact_communicationlog_recipient
+    type: OneToMany
+    parent: contact
+    parentIsStandard: true
+    child: communicationlog
+    lookup: recipientcontactid
+    displayName: Recipient Contact
+    deleteBehavior: Restrict
+
+  # Assignment Rule relationships
+  - name: requesttype_assignmentrule
+    type: OneToMany
+    parent: requesttype
+    child: assignmentrule
+    lookup: requesttypeid
+    displayName: Request Type
+    required: true
+    deleteBehavior: Restrict
+
+  - name: systemuser_assignmentrule_target
+    type: OneToMany
+    parent: systemuser
+    parentIsStandard: true
+    child: assignmentrule
+    lookup: targetuserid
+    displayName: Target User
+    deleteBehavior: RemoveLink
+
+  - name: team_assignmentrule_target
+    type: OneToMany
+    parent: team
+    parentIsStandard: true
+    child: assignmentrule
+    lookup: targetteamid
+    displayName: Target Team
+    deleteBehavior: RemoveLink
+
+keys:
+
+  - name: requesttype_code_key
+    displayName: Request Type Code Key
+    table: requesttype
+    columns:
+      - code
+
+  - name: req_number_key
+    displayName: Request Number Key
+    table: request
+    columns:
+      - requestnumber
+
+  - name: wr_item_ver_key
+    displayName: Work Report Item Version Key
+    table: workreport
+    columns:
+      - workitemid
+      - versionnumber
+
+  - name: comm_idempotency_key
+    displayName: Communication Idempotency Key
+    table: communicationlog
+    columns:
+      - idempotencykey

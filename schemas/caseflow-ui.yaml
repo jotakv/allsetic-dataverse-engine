@@ -1,0 +1,857 @@
+version: 1
+
+languageCode: 1033
+
+imports:
+  - caseflow.yaml
+
+views:
+
+  # =========================================================================
+  # 1. GENERAL CONSULTATION VIEWS (12 — one per CaseFlow entity)
+  # =========================================================================
+
+  - name: AllRequestTypes
+    table: requesttype
+    displayName: CaseFlow - All Request Types
+    type: Public
+    description: Complete catalog of configured request types including inactive entries.
+    columns: [code, name, isactive, portalenabled, requirestechnicalwork, requiresfinaldecision, defaultpriority, sortorder, validfrom, validto]
+    order:
+      - { attribute: sortorder, direction: ascending }
+      - { attribute: name, direction: ascending }
+
+  - name: AllRequests
+    table: request
+    displayName: CaseFlow - All Requests
+    type: Public
+    description: General consultation list of all requests across all business statuses.
+    columns: [requestnumber, name, requesttypeid, requeststatus, priority, ownerid, applicantcontactid, submittedon, laststatuschangedon]
+    order:
+      - { attribute: laststatuschangedon, direction: descending }
+      - { attribute: requestnumber, direction: descending }
+
+  - name: AllAssignments
+    table: assignment
+    displayName: CaseFlow - All Assignments
+    type: Public
+    description: General consultation list of active and historical administrative and technical assignments.
+    columns: [name, requestid, workitemid, assignmentrole, assignmentstatus, assigneeuserid, assigneeteamid, assignedon, endedon, sequence]
+    order:
+      - { attribute: assignedon, direction: descending }
+      - { attribute: sequence, direction: descending }
+
+  - name: AllWorkItems
+    table: workitem
+    displayName: CaseFlow - All Work Items
+    type: Public
+    description: General consultation list of all technical work items.
+    columns: [name, requestid, workitemstatus, priority, ownerid, dueon, requiresreview, sequence]
+    order:
+      - { attribute: dueon, direction: ascending }
+      - { attribute: sequence, direction: ascending }
+
+  - name: AllWorkReports
+    table: workreport
+    displayName: CaseFlow - All Work Reports
+    type: Public
+    description: General consultation list of versioned technical work reports.
+    columns: [name, workitemid, versionnumber, reportstatus, result, authoruserid, submittedon]
+    order:
+      - { attribute: submittedon, direction: descending }
+      - { attribute: versionnumber, direction: descending }
+
+  - name: AllReviews
+    table: review
+    displayName: CaseFlow - All Reviews
+    type: Public
+    description: General consultation list of technical work report reviews.
+    columns: [name, workreportid, reviewdecision, revieweruserid, reviewedon]
+    order:
+      - { attribute: reviewedon, direction: descending }
+
+  - name: AllResolutions
+    table: resolution
+    displayName: CaseFlow - All Resolutions
+    type: Public
+    description: General consultation list of current and historical administrative resolutions without internal notes.
+    columns: [name, requestid, decision, iscurrent, versionnumber, decidedbyuserid, decidedon, effectivefrom, effectiveto]
+    order:
+      - { attribute: decidedon, direction: descending }
+      - { attribute: versionnumber, direction: descending }
+
+  - name: AllStatusHistories
+    table: statushistory
+    displayName: CaseFlow - All Status Histories
+    type: Public
+    description: Chronological audit trail of request status transitions.
+    columns: [sequence, changedon, requestid, fromstatus, tostatus, action, actorchannel, actoruserid, actorcontactid]
+    order:
+      - { attribute: changedon, direction: descending }
+      - { attribute: sequence, direction: descending }
+
+  - name: AllInformationRequests
+    table: informationrequest
+    displayName: CaseFlow - All Information Requests
+    type: Public
+    description: General consultation list of additional information requests issued to applicants.
+    columns: [name, requestid, informationstatus, requestedbyuserid, requestedon, dueon, closedon]
+    order:
+      - { attribute: requestedon, direction: descending }
+
+  - name: AllInformationResponses
+    table: informationresponse
+    displayName: CaseFlow - All Information Responses
+    type: Public
+    description: General consultation list of applicant responses to additional information requests.
+    columns: [name, informationrequestid, respondercontactid, submissionchannel, submittedon]
+    order:
+      - { attribute: submittedon, direction: descending }
+
+  - name: AllCommunicationLogs
+    table: communicationlog
+    displayName: CaseFlow - All Communication Logs
+    type: Public
+    description: Summarized communication delivery log without recipient emails, technical keys, or raw error details.
+    columns: [name, requestid, eventtype, channel, deliverystatus, attemptcount, lastattempton, senton]
+    order:
+      - { attribute: lastattempton, direction: descending }
+
+  - name: AllAssignmentRules
+    table: assignmentrule
+    displayName: CaseFlow - All Assignment Rules
+    type: Public
+    description: Complete catalog of routing and assignment rules including inactive entries.
+    columns: [name, requesttypeid, assignmentrole, routingkey, targetuserid, targetteamid, sortorder, isactive, validfrom, validto]
+    order:
+      - { attribute: sortorder, direction: ascending }
+      - { attribute: name, direction: ascending }
+
+  # =========================================================================
+  # 2. OPERATIONAL TRAYS & ACTOR QUEUES (Section 14.2 & Prompt 2 Section 5)
+  # =========================================================================
+
+  - name: RequestsPendingAssignment
+    table: request
+    displayName: CaseFlow - Requests Pending Assignment
+    type: Public
+    description: Submitted requests without an active Officer assignment (left outer anti-join with distinct to prevent duplicates).
+    distinct: true
+    columns: [requestnumber, name, requesttypeid, requeststatus, priority, applicantcontactid, submittedon, routingkey]
+    filter:
+      - { attribute: requeststatus, operator: eq, choiceOption: Submitted }
+      - { entityName: active_officer_asgn, attribute: "$id", operator: "null" }
+    links:
+      - table: assignment
+        alias: active_officer_asgn
+        from: requestid
+        to: $id
+        linkType: outer
+        filter:
+          - { attribute: assignmentrole, operator: eq, choiceOption: Officer }
+          - { attribute: assignmentstatus, operator: eq, choiceOption: Active }
+    order:
+      - { attribute: submittedon, direction: ascending }
+      - { attribute: requestnumber, direction: ascending }
+
+  - name: MyRequests
+    table: request
+    displayName: CaseFlow - My Requests
+    type: Public
+    description: Non-closed requests operationally owned by the current user (ownerid synchronized with active assignment).
+    columns: [requestnumber, name, requesttypeid, requeststatus, priority, applicantcontactid, submittedon, laststatuschangedon]
+    filter:
+      - { attribute: ownerid, operator: eq-userid }
+      - { attribute: requeststatus, operator: not-in, choiceOptions: [Closed] }
+    order:
+      - { attribute: laststatuschangedon, direction: descending }
+      - { attribute: requestnumber, direction: ascending }
+
+  - name: MyTeamRequests
+    table: request
+    displayName: CaseFlow - My Team Requests
+    type: Public
+    description: Non-closed requests owned by teams the current user belongs to (strictly team-owned via eq-userteams, excluding direct user ownership).
+    columns: [requestnumber, name, requesttypeid, requeststatus, priority, ownerid, applicantcontactid, submittedon, laststatuschangedon]
+    filter:
+      - { attribute: ownerid, operator: eq-userteams }
+      - { attribute: requeststatus, operator: not-in, choiceOptions: [Closed] }
+    order:
+      - { attribute: laststatuschangedon, direction: descending }
+      - { attribute: requestnumber, direction: ascending }
+
+  - name: RequestsInReview
+    table: request
+    displayName: CaseFlow - Requests In Review
+    type: Public
+    description: Requests currently in administrative review (In Review).
+    columns: [requestnumber, name, requesttypeid, priority, ownerid, applicantcontactid, submittedon, laststatuschangedon]
+    filter:
+      - { attribute: requeststatus, operator: eq, choiceOption: In Review }
+    order:
+      - { attribute: laststatuschangedon, direction: ascending }
+      - { attribute: requestnumber, direction: ascending }
+
+  - name: RequestsAwaitingInformation
+    table: request
+    displayName: CaseFlow - Requests Awaiting Information
+    type: Public
+    description: Requests waiting for applicant response to an additional information request (More Information Required).
+    columns: [requestnumber, name, requesttypeid, priority, ownerid, applicantcontactid, laststatuschangedon]
+    filter:
+      - { attribute: requeststatus, operator: eq, choiceOption: More Information Required }
+    order:
+      - { attribute: laststatuschangedon, direction: ascending }
+      - { attribute: requestnumber, direction: ascending }
+
+  - name: RequestsPendingFinalDecision
+    table: request
+    displayName: CaseFlow - Requests Pending Final Decision
+    type: Public
+    description: Requests ready for Approver decision (Pending Final Decision).
+    columns: [requestnumber, name, requesttypeid, priority, ownerid, applicantcontactid, submittedon, laststatuschangedon]
+    filter:
+      - { attribute: requeststatus, operator: eq, choiceOption: Pending Final Decision }
+    order:
+      - { attribute: laststatuschangedon, direction: ascending }
+      - { attribute: requestnumber, direction: ascending }
+
+  - name: ClosedRequests
+    table: request
+    displayName: CaseFlow - Closed Requests
+    type: Public
+    description: Requests in Closed business status regardless of Dataverse technical statecode.
+    columns: [requestnumber, name, requesttypeid, priority, ownerid, applicantcontactid, resolvedon, closedon]
+    filter:
+      - { attribute: requeststatus, operator: eq, choiceOption: Closed }
+    order:
+      - { attribute: closedon, direction: descending }
+      - { attribute: requestnumber, direction: descending }
+
+  - name: OpenRequests
+    table: request
+    displayName: CaseFlow - Open Requests
+    type: Public
+    description: Requests in active processing statuses (explicitly excludes Draft and Closed; retains Approved and Rejected until formal closure).
+    columns: [requestnumber, name, requesttypeid, requeststatus, priority, ownerid, applicantcontactid, submittedon, laststatuschangedon]
+    filter:
+      - attribute: requeststatus
+        operator: in
+        choiceOptions:
+          - Submitted
+          - Assigned to Officer
+          - In Review
+          - More Information Required
+          - Assigned to Technician
+          - In Progress
+          - Work Completed
+          - Returned to Technician
+          - Pending Final Decision
+          - Approved
+          - Rejected
+    order:
+      - { attribute: laststatuschangedon, direction: descending }
+      - { attribute: requestnumber, direction: ascending }
+
+  - name: MyActiveWorkItems
+    table: workitem
+    displayName: CaseFlow - My Active Work Items
+    type: Public
+    description: Non-terminal work items owned by the current user or their teams (explicitly excludes Accepted and Cancelled).
+    columns: [name, requestid, workitemstatus, priority, ownerid, dueon, assignedon, sequence]
+    filter:
+      - { attribute: ownerid, operator: eq-useroruserteams }
+      - attribute: workitemstatus
+        operator: in
+        choiceOptions:
+          - Pending
+          - Assigned
+          - In Progress
+          - Submitted
+          - Returned
+    order:
+      - { attribute: dueon, direction: ascending }
+      - { attribute: sequence, direction: ascending }
+
+  - name: WorkItemsAwaitingReview
+    table: workitem
+    displayName: CaseFlow - Work Items Awaiting Review
+    type: Public
+    description: Submitted work items that have at least one Submitted work report available for review (distinct inner join).
+    distinct: true
+    columns: [name, requestid, priority, ownerid, submittedon, dueon, requiresreview]
+    filter:
+      - { attribute: workitemstatus, operator: eq, choiceOption: Submitted }
+    links:
+      - table: workreport
+        alias: submitted_report
+        from: workitemid
+        to: $id
+        linkType: inner
+        filter:
+          - { attribute: reportstatus, operator: eq, choiceOption: Submitted }
+    order:
+      - { attribute: submittedon, direction: ascending }
+
+  - name: ReturnedWorkItems
+    table: workitem
+    displayName: CaseFlow - Returned Work Items
+    type: Public
+    description: Work items returned to technician for correction.
+    columns: [name, requestid, priority, ownerid, dueon, submittedon, sequence]
+    filter:
+      - { attribute: workitemstatus, operator: eq, choiceOption: Returned }
+    order:
+      - { attribute: dueon, direction: ascending }
+      - { attribute: sequence, direction: ascending }
+
+  - name: CurrentResolutions
+    table: resolution
+    displayName: CaseFlow - Current Resolutions
+    type: Public
+    description: Active effective resolutions (iscurrent = true) showing decision, date, and version without internal notes.
+    columns: [name, requestid, decision, versionnumber, decidedbyuserid, decidedon, effectivefrom, effectiveto]
+    filter:
+      - { attribute: iscurrent, operator: eq, value: "1" }
+    order:
+      - { attribute: decidedon, direction: descending }
+
+  - name: ActiveRequestTypes
+    table: requesttype
+    displayName: CaseFlow - Active Request Types
+    type: Public
+    description: All request types flagged as active (isactive = true); validity dates are shown for scheduling visibility.
+    columns: [code, name, portalenabled, requirestechnicalwork, requiresfinaldecision, defaultpriority, defaultofficerteamid, sortorder, validfrom, validto]
+    filter:
+      - { attribute: isactive, operator: eq, value: "1" }
+    order:
+      - { attribute: sortorder, direction: ascending }
+      - { attribute: name, direction: ascending }
+
+  - name: ActiveAssignmentRules
+    table: assignmentrule
+    displayName: CaseFlow - Active Assignment Rules
+    type: Public
+    description: All assignment rules flagged as active (isactive = true); validity dates are shown for configuration visibility.
+    columns: [name, requesttypeid, assignmentrole, routingkey, targetuserid, targetteamid, sortorder, validfrom, validto]
+    filter:
+      - { attribute: isactive, operator: eq, value: "1" }
+    order:
+      - { attribute: sortorder, direction: ascending }
+      - { attribute: name, direction: ascending }
+
+  # =========================================================================
+  # 3. AUXILIARY SUBGRID VIEWS (tailored columns for parent forms)
+  # =========================================================================
+
+  - name: SubgridRequestAssignments
+    table: assignment
+    displayName: CaseFlow - Subgrid Request Assignments
+    type: Public
+    description: Compact assignment history view for the Request form subgrid.
+    columns: [assignmentrole, assignmentstatus, assigneeuserid, assigneeteamid, workitemid, assignedon, endedon, sequence]
+    order:
+      - { attribute: assignedon, direction: descending }
+      - { attribute: sequence, direction: descending }
+
+  - name: SubgridWorkItemAssignments
+    table: assignment
+    displayName: CaseFlow - Subgrid Work Item Assignments
+    type: Public
+    description: Compact technical assignment history view for the Work Item form subgrid.
+    columns: [assignmentrole, assignmentstatus, assigneeuserid, assigneeteamid, assignedbyuserid, assignedon, endedon, sequence]
+    order:
+      - { attribute: assignedon, direction: descending }
+      - { attribute: sequence, direction: descending }
+
+  - name: SubgridRequestWorkItems
+    table: workitem
+    displayName: CaseFlow - Subgrid Request Work Items
+    type: Public
+    description: Compact work item list for the Request form subgrid.
+    columns: [name, workitemstatus, priority, ownerid, dueon, requiresreview, sequence]
+    order:
+      - { attribute: sequence, direction: ascending }
+      - { attribute: dueon, direction: ascending }
+
+  - name: SubgridWorkItemReports
+    table: workreport
+    displayName: CaseFlow - Subgrid Work Item Reports
+    type: Public
+    description: Versioned work reports list for the Work Item form subgrid.
+    columns: [versionnumber, name, reportstatus, result, authoruserid, submittedon, summary]
+    order:
+      - { attribute: versionnumber, direction: descending }
+
+  - name: SubgridReportReviews
+    table: review
+    displayName: CaseFlow - Subgrid Report Reviews
+    type: Public
+    description: Reviews list for the Work Report form subgrid.
+    columns: [name, reviewdecision, revieweruserid, reviewedon]
+    order:
+      - { attribute: reviewedon, direction: descending }
+
+  - name: SubgridRequestInfoRequests
+    table: informationrequest
+    displayName: CaseFlow - Subgrid Request Info Requests
+    type: Public
+    description: Additional information requests list for the Request form subgrid.
+    columns: [name, informationstatus, requestedbyuserid, requestedon, dueon, closedon]
+    order:
+      - { attribute: requestedon, direction: descending }
+
+  - name: SubgridInfoResponses
+    table: informationresponse
+    displayName: CaseFlow - Subgrid Info Responses
+    type: Public
+    description: Applicant responses list for the Information Request form subgrid.
+    columns: [name, respondercontactid, submissionchannel, submittedon]
+    order:
+      - { attribute: submittedon, direction: descending }
+
+  - name: SubgridRequestResolutions
+    table: resolution
+    displayName: CaseFlow - Subgrid Request Resolutions
+    type: Public
+    description: Resolutions history for the Request form subgrid (shows decision and effective dates without internal notes).
+    columns: [versionnumber, decision, iscurrent, decidedbyuserid, decidedon, effectivefrom, effectiveto]
+    order:
+      - { attribute: versionnumber, direction: descending }
+
+  - name: SubgridRequestStatusHistory
+    table: statushistory
+    displayName: CaseFlow - Subgrid Request Status History
+    type: Public
+    description: Ordered status transition log for the Request form subgrid.
+    columns: [sequence, changedon, fromstatus, tostatus, action, actorchannel, actoruserid, actorcontactid]
+    order:
+      - { attribute: sequence, direction: descending }
+      - { attribute: changedon, direction: descending }
+
+  - name: SubgridRequestCommunications
+    table: communicationlog
+    displayName: CaseFlow - Subgrid Request Communications
+    type: Public
+    description: Summarized communication status for the Request form subgrid without raw errors or recipient emails.
+    columns: [eventtype, channel, deliverystatus, attemptcount, lastattempton, senton]
+    order:
+      - { attribute: lastattempton, direction: descending }
+
+forms:
+
+  # =========================================================================
+  # 1. CaseFlow Request Main (Section 14.2 & Prompt 2 Section 4.1)
+  # =========================================================================
+  - name: CaseFlowRequestMain
+    table: request
+    type: Main
+    displayName: CaseFlow Request Main
+    tabs:
+      - name: tab_summary
+        displayName: Summary
+        sections:
+          - name: sec_summary
+            displayName: Case Summary
+            columns: 2
+            fields: [requestnumber, name, requesttypeid, requeststatus, priority, ownerid]
+            labels:
+              requeststatus: Request Status
+            readOnly: [requestnumber, requeststatus, ownerid]
+          - name: sec_applicant
+            displayName: Applicant
+            columns: 2
+            fields: [applicantcontactid, applicantaccountid]
+          - name: sec_request_data
+            displayName: Request Details
+            columns: 2
+            fields: [description, sourcechannel, routingkey, externalreference]
+            labels:
+              sourcechannel: Source Channel
+              routingkey: Routing Key
+              externalreference: External Reference
+            readOnly: [sourcechannel]
+          - name: sec_dates
+            displayName: Key Dates
+            columns: 2
+            fields: [receivedon, submittedon, laststatuschangedon, resolvedon, closedon]
+            readOnly: [receivedon, submittedon, laststatuschangedon, resolvedon, closedon]
+
+      - name: tab_assignments
+        displayName: Assignments
+        sections:
+          - name: sec_assignments
+            displayName: Active and Historical Assignments
+            columns: 1
+            subgrids:
+              - name: sg_request_assignments
+                displayName: Assignments
+                targetTable: assignment
+                relationship: request_assignment
+                view: SubgridRequestAssignments
+                rows: 6
+
+      - name: tab_technical_work
+        displayName: Technical Work
+        sections:
+          - name: sec_workitems
+            displayName: Work Items
+            columns: 1
+            subgrids:
+              - name: sg_request_workitems
+                displayName: Work Items
+                targetTable: workitem
+                relationship: request_workitem
+                view: SubgridRequestWorkItems
+                rows: 6
+
+      - name: tab_additional_info
+        displayName: Additional Information
+        sections:
+          - name: sec_inforequests
+            displayName: Information Requests
+            columns: 1
+            subgrids:
+              - name: sg_request_inforequests
+                displayName: Information Requests
+                targetTable: informationrequest
+                relationship: request_informationrequest
+                view: SubgridRequestInfoRequests
+                rows: 6
+
+      - name: tab_resolution
+        displayName: Resolution
+        sections:
+          - name: sec_resolutions
+            displayName: Current and Historical Resolutions
+            columns: 1
+            subgrids:
+              - name: sg_request_resolutions
+                displayName: Resolutions
+                targetTable: resolution
+                relationship: request_resolution
+                view: SubgridRequestResolutions
+                rows: 6
+
+      - name: tab_history_comms
+        displayName: History & Communications
+        sections:
+          - name: sec_statushistory
+            displayName: Status Transition History
+            columns: 1
+            subgrids:
+              - name: sg_request_statushistory
+                displayName: Status History
+                targetTable: statushistory
+                relationship: request_statushistory
+                view: SubgridRequestStatusHistory
+                rows: 8
+          - name: sec_communications
+            displayName: Communications Summary
+            columns: 1
+            subgrids:
+              - name: sg_request_communications
+                displayName: Communications
+                targetTable: communicationlog
+                relationship: request_communicationlog
+                view: SubgridRequestCommunications
+                rows: 6
+
+  # =========================================================================
+  # 2. CaseFlow Request Type Main
+  # =========================================================================
+  - name: CaseFlowRequestTypeMain
+    table: requesttype
+    type: Main
+    displayName: CaseFlow Request Type Main
+    tabs:
+      - name: tab_general
+        displayName: General
+        sections:
+          - name: sec_general
+            displayName: General Configuration
+            columns: 2
+            fields: [name, code, isactive, sortorder, defaultpriority, description]
+            labels:
+              isactive: Is Active
+              sortorder: Sort Order
+              defaultpriority: Default Priority
+          - name: sec_capabilities
+            displayName: Process Capabilities
+            columns: 2
+            fields: [portalenabled, requirestechnicalwork, requiresfinaldecision, allowsadditionalinfo, offlineeligible]
+            labels:
+              portalenabled: Portal Enabled
+              requirestechnicalwork: Requires Technical Work
+              requiresfinaldecision: Requires Final Decision
+              allowsadditionalinfo: Allows Additional Info
+              offlineeligible: Offline Eligible
+          - name: sec_routing
+            displayName: Default Routing & Validity
+            columns: 2
+            fields: [defaultofficerteamid, defaultapproverteamid, validfrom, validto]
+
+  # =========================================================================
+  # 3. CaseFlow Assignment Main (read-only historical consultation)
+  # =========================================================================
+  - name: CaseFlowAssignmentMain
+    table: assignment
+    type: Main
+    displayName: CaseFlow Assignment Main
+    tabs:
+      - name: tab_general
+        displayName: Assignment Details
+        sections:
+          - name: sec_assignment
+            displayName: Assignment Scope & Assignee
+            columns: 2
+            fields: [name, requestid, workitemid, assignmentrole, assignmentstatus, assigneeuserid, assigneeteamid, assignedbyuserid, assignedon, endedon, sequence, assignmentkey, reason]
+            readOnly: [name, requestid, workitemid, assignmentrole, assignmentstatus, assigneeuserid, assigneeteamid, assignedbyuserid, assignedon, endedon, sequence, assignmentkey, reason]
+
+  # =========================================================================
+  # 4. CaseFlow Work Item Main
+  # =========================================================================
+  - name: CaseFlowWorkItemMain
+    table: workitem
+    type: Main
+    displayName: CaseFlow Work Item Main
+    tabs:
+      - name: tab_general
+        displayName: General
+        sections:
+          - name: sec_workitem
+            displayName: Work Item Details
+            columns: 2
+            fields: [name, requestid, workitemstatus, priority, ownerid, sequence, requiresreview, offlineeligible, description]
+            readOnly: [requestid, workitemstatus, ownerid, sequence]
+          - name: sec_dates
+            displayName: Timeline
+            columns: 2
+            fields: [assignedon, startedon, dueon, submittedon, completedon]
+            readOnly: [assignedon, startedon, submittedon, completedon]
+      - name: tab_assignments_reports
+        displayName: Assignments & Reports
+        sections:
+          - name: sec_wi_assignments
+            displayName: Technical Assignments
+            columns: 1
+            subgrids:
+              - name: sg_workitem_assignments
+                displayName: Assignments
+                targetTable: assignment
+                relationship: workitem_assignment
+                view: SubgridWorkItemAssignments
+                rows: 5
+          - name: sec_wi_reports
+            displayName: Versioned Work Reports
+            columns: 1
+            subgrids:
+              - name: sg_workitem_reports
+                displayName: Work Reports
+                targetTable: workreport
+                relationship: workitem_workreport
+                view: SubgridWorkItemReports
+                rows: 6
+
+  # =========================================================================
+  # 5. CaseFlow Work Report Main (conservative read-only consultation)
+  # =========================================================================
+  - name: CaseFlowWorkReportMain
+    table: workreport
+    type: Main
+    displayName: CaseFlow Work Report Main
+    tabs:
+      - name: tab_general
+        displayName: Report Details
+        sections:
+          - name: sec_report_meta
+            displayName: Version & Status
+            columns: 2
+            fields: [name, workitemid, versionnumber, reportstatus, result, authoruserid, submittedon, supersedesreportid, clientoperationid]
+            readOnly: [name, workitemid, versionnumber, reportstatus, result, authoruserid, submittedon, supersedesreportid, clientoperationid]
+          - name: sec_report_content
+            displayName: Technical Content
+            columns: 1
+            fields: [summary, findings, recommendation]
+            readOnly: [summary, findings, recommendation]
+      - name: tab_reviews
+        displayName: Reviews
+        sections:
+          - name: sec_reviews
+            displayName: Technical Reviews
+            columns: 1
+            subgrids:
+              - name: sg_workreport_reviews
+                displayName: Reviews
+                targetTable: review
+                relationship: workreport_review
+                view: SubgridReportReviews
+                rows: 6
+
+  # =========================================================================
+  # 6. CaseFlow Review Main (read-only immutable consultation)
+  # =========================================================================
+  - name: CaseFlowReviewMain
+    table: review
+    type: Main
+    displayName: CaseFlow Review Main
+    tabs:
+      - name: tab_general
+        displayName: Review Details
+        sections:
+          - name: sec_review_decision
+            displayName: Decision & Reviewer
+            columns: 2
+            fields: [name, workreportid, reviewdecision, revieweruserid, reviewedon]
+            readOnly: [name, workreportid, reviewdecision, revieweruserid, reviewedon]
+          - name: sec_review_notes
+            displayName: Comments & Return Reason
+            columns: 1
+            fields: [returnreason, comments]
+            readOnly: [returnreason, comments]
+
+  # =========================================================================
+  # 7. CaseFlow Resolution Main (read-only decision + public/internal split)
+  # =========================================================================
+  - name: CaseFlowResolutionMain
+    table: resolution
+    type: Main
+    displayName: CaseFlow Resolution Main
+    tabs:
+      - name: tab_general
+        displayName: Resolution
+        sections:
+          - name: sec_decision
+            displayName: Decision & Governance
+            columns: 2
+            fields: [name, requestid, decision, iscurrent, versionnumber, decidedbyuserid, decidedon, effectivefrom, effectiveto, supersedesresolutionid, reason]
+            readOnly: [name, requestid, decision, iscurrent, versionnumber, decidedbyuserid, decidedon, effectivefrom, effectiveto, supersedesresolutionid, reason]
+          - name: sec_public
+            displayName: Public Applicant Communication
+            columns: 1
+            fields: [publicmessage]
+            readOnly: [publicmessage]
+          - name: sec_internal
+            displayName: Internal Notes (Restricted)
+            columns: 1
+            fields: [internalnotes]
+            readOnly: [internalnotes]
+
+  # =========================================================================
+  # 8. CaseFlow Status History Main (read-only immutable audit trail)
+  # =========================================================================
+  - name: CaseFlowStatusHistoryMain
+    table: statushistory
+    type: Main
+    displayName: CaseFlow Status History Main
+    tabs:
+      - name: tab_general
+        displayName: Transition Record
+        sections:
+          - name: sec_transition
+            displayName: State Transition
+            columns: 2
+            fields: [name, requestid, fromstatus, tostatus, action, changedon, sequence, actorchannel, actoruserid, actorcontactid, reason]
+            readOnly: [name, requestid, fromstatus, tostatus, action, changedon, sequence, actorchannel, actoruserid, actorcontactid, reason]
+          - name: sec_technical
+            displayName: Technical Traceability
+            columns: 2
+            fields: [correlationid, operationkey]
+            readOnly: [correlationid, operationkey]
+
+  # =========================================================================
+  # 9. CaseFlow Information Request Main
+  # =========================================================================
+  - name: CaseFlowInformationRequestMain
+    table: informationrequest
+    type: Main
+    displayName: CaseFlow Information Request Main
+    tabs:
+      - name: tab_general
+        displayName: Information Request
+        sections:
+          - name: sec_inforeq_meta
+            displayName: Request Status & Timeline
+            columns: 2
+            fields: [name, requestid, informationstatus, requestedbyuserid, requestedon, dueon, closedon]
+            readOnly: [requestid, informationstatus, requestedbyuserid, requestedon, closedon]
+          - name: sec_inforeq_content
+            displayName: Question & Instructions
+            columns: 1
+            fields: [question, publicinstruction, reason]
+      - name: tab_responses
+        displayName: Responses
+        sections:
+          - name: sec_responses
+            displayName: Applicant Responses
+            columns: 1
+            subgrids:
+              - name: sg_inforequest_responses
+                displayName: Information Responses
+                targetTable: informationresponse
+                relationship: informationrequest_informationresponse
+                view: SubgridInfoResponses
+                rows: 6
+
+  # =========================================================================
+  # 10. CaseFlow Information Response Main (read-only back-office view)
+  # =========================================================================
+  - name: CaseFlowInformationResponseMain
+    table: informationresponse
+    type: Main
+    displayName: CaseFlow Information Response Main
+    tabs:
+      - name: tab_general
+        displayName: Response Details
+        sections:
+          - name: sec_inforesp
+            displayName: Applicant Response
+            columns: 2
+            fields: [name, informationrequestid, respondercontactid, submissionchannel, submittedon, response]
+            readOnly: [name, informationrequestid, respondercontactid, submissionchannel, submittedon, response]
+
+  # =========================================================================
+  # 11. CaseFlow Communication Log Main (summary vs restricted details)
+  # =========================================================================
+  - name: CaseFlowCommunicationLogMain
+    table: communicationlog
+    type: Main
+    displayName: CaseFlow Communication Log Main
+    tabs:
+      - name: tab_summary
+        displayName: Summary
+        sections:
+          - name: sec_comm_summary
+            displayName: Delivery Summary
+            columns: 2
+            fields: [name, requestid, eventtype, channel, deliverystatus, attemptcount, lastattempton, senton]
+            readOnly: [name, requestid, eventtype, channel, deliverystatus, attemptcount, lastattempton, senton]
+      - name: tab_restricted_detail
+        displayName: Restricted Technical Details
+        sections:
+          - name: sec_comm_recipient
+            displayName: Recipient & Template
+            columns: 2
+            fields: [recipientcontactid, recipientemail, templatecode, externalmessageid]
+            readOnly: [recipientcontactid, recipientemail, templatecode, externalmessageid]
+          - name: sec_comm_diagnostics
+            displayName: Diagnostics & Idempotency
+            columns: 2
+            fields: [idempotencykey, correlationid, errorcategory, errordetail]
+            readOnly: [idempotencykey, correlationid, errorcategory, errordetail]
+
+  # =========================================================================
+  # 12. CaseFlow Assignment Rule Main
+  # =========================================================================
+  - name: CaseFlowAssignmentRuleMain
+    table: assignmentrule
+    type: Main
+    displayName: CaseFlow Assignment Rule Main
+    tabs:
+      - name: tab_general
+        displayName: Assignment Rule
+        sections:
+          - name: sec_rule
+            displayName: Routing & Target
+            columns: 2
+            fields: [name, requesttypeid, assignmentrole, routingkey, targetuserid, targetteamid, sortorder, isactive, validfrom, validto, description]

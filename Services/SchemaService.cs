@@ -5,11 +5,23 @@ public static class SchemaService
 {
     public static SchemaDefinition Load(string path)
     {
-        if (!File.Exists(path))
+        return LoadInternal(path, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static SchemaDefinition LoadInternal(string path, HashSet<string> visited)
+    {
+        var fullPath = Path.GetFullPath(path);
+
+        if (!File.Exists(fullPath))
         {
             throw new FileNotFoundException(
                 "Schema file not found.",
-                path);
+                fullPath);
+        }
+
+        if (!visited.Add(fullPath))
+        {
+            throw new SchemaException($"Circular schema import detected: {fullPath}");
         }
 
         var deserializer = new DeserializerBuilder()
@@ -17,9 +29,63 @@ public static class SchemaService
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
             .Build();
 
-        var content = File.ReadAllText(path);
+        var content = File.ReadAllText(fullPath);
 
-        return deserializer.Deserialize<SchemaDefinition>(content)
+        var current = deserializer.Deserialize<SchemaDefinition>(content)
             ?? throw new InvalidOperationException("Invalid YAML schema.");
+
+        if (current.Imports == null || current.Imports.Count == 0)
+        {
+            return current;
+        }
+
+        var baseDir = Path.GetDirectoryName(fullPath) ?? Directory.GetCurrentDirectory();
+        var merged = new SchemaDefinition
+        {
+            Version = current.Version,
+            LanguageCode = current.LanguageCode,
+            Solution = new SolutionDefinition
+            {
+                Id = current.Solution.Id,
+                Name = current.Solution.Name,
+                Publisher = current.Solution.Publisher,
+                Prefix = current.Solution.Prefix
+            }
+        };
+
+        foreach (var importRelPath in current.Imports)
+        {
+            if (string.IsNullOrWhiteSpace(importRelPath))
+                continue;
+
+            var importFullPath = Path.IsPathRooted(importRelPath)
+                ? importRelPath
+                : Path.Combine(baseDir, importRelPath);
+
+            var imported = LoadInternal(importFullPath, visited);
+
+            if (string.IsNullOrWhiteSpace(merged.Solution.Id)) merged.Solution.Id = imported.Solution.Id;
+            if (string.IsNullOrWhiteSpace(merged.Solution.Name)) merged.Solution.Name = imported.Solution.Name;
+            if (string.IsNullOrWhiteSpace(merged.Solution.Publisher)) merged.Solution.Publisher = imported.Solution.Publisher;
+            if (string.IsNullOrWhiteSpace(merged.Solution.Prefix)) merged.Solution.Prefix = imported.Solution.Prefix;
+
+            merged.Choices.AddRange(imported.Choices);
+            merged.Tables.AddRange(imported.Tables);
+            merged.Relationships.AddRange(imported.Relationships);
+            merged.Keys.AddRange(imported.Keys);
+            merged.Forms.AddRange(imported.Forms);
+            merged.Views.AddRange(imported.Views);
+            merged.SecurityRoles.AddRange(imported.SecurityRoles);
+        }
+
+        merged.Choices.AddRange(current.Choices);
+        merged.Tables.AddRange(current.Tables);
+        merged.Relationships.AddRange(current.Relationships);
+        merged.Keys.AddRange(current.Keys);
+        merged.Forms.AddRange(current.Forms);
+        merged.Views.AddRange(current.Views);
+        merged.SecurityRoles.AddRange(current.SecurityRoles);
+
+        return merged;
     }
 }
