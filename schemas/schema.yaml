@@ -1,0 +1,67 @@
+version: 1
+
+languageCode: 1033
+
+solution:
+  name: AllseticCore
+  prefix: all
+
+tables:
+
+  - name: Project
+    displayName: Project
+    pluralName: Projects
+    primaryName: Name
+
+    columns:
+
+      - name: Description
+        displayName: Description
+        type: String
+        maxLength: 500
+
+      - name: Budget
+        displayName: Budget
+        type: Money
+        minValue: 0
+        maxValue: 100000000
+        precision: 2
+
+      - name: StartDate
+        displayName: Start Date
+        type: DateTime
+
+      - name: Document
+        displayName: Project Document
+        type: File
+        maxSizeInKB: 10240
+
+  - name: Task
+    displayName: Task
+    pluralName: Tasks
+    primaryName: Name
+
+    columns:
+
+      - name: EstimatedHours
+        displayName: Estimated Hours
+        type: Integer
+        minValue: 0
+        maxValue: 10000
+
+      - name: Completed
+        displayName: Completed
+        type: Boolean
+
+      - name: DueDate
+        displayName: Due Date
+        type: DateTime
+
+relationships:
+
+  - name: project_tasks
+    type: OneToMany
+    parent: Project
+    child: Task
+    lookup: ProjectId
+    displayName: Project

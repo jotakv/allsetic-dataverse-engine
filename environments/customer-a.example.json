@@ -1,0 +1,16 @@
+{
+  "Dataverse": {
+    "EnvironmentName": "Customer A Development",
+    "EnvironmentUrl": "https://customera.crm4.dynamics.com",
+    "Authentication": {
+      "Mode": "ClientSecret",
+      "TenantId": "YOUR_TENANT_ID",
+      "ClientId": "YOUR_CLIENT_ID",
+      "ClientSecret": "YOUR_CLIENT_SECRET"
+    }
+  },
+  "Execution": {
+    "AllowDestructiveChanges": false,
+    "PublishAfterApply": true
+  }
+}

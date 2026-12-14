@@ -1,0 +1,40 @@
+# Local configuration and credentials
+appsettings.local.json
+appsettings.*.local.json
+
+# Private environments
+environments/*.json
+
+# Allow public templates
+!environments/*.example.json
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Certificates and private keys
+*.pfx
+*.pem
+*.key
+
+# Authentication token cache
+.token-cache/
+*.msalcache
+
+# .NET build artifacts
+bin/
+obj/
+
+# IDE files
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Logs
+logs/
+*.log
+
+# Exported solution packages
+solutions/*.zip
