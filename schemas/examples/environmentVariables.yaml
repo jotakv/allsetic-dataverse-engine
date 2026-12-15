@@ -1,0 +1,48 @@
+version: 1
+languageCode: 1033
+solution:
+  name: AllseticLab
+  prefix: asl
+  publisher: AllseticLabPublisher
+environmentVariables:
+  - name: ApiBaseUrl
+    displayName: API Base URL
+    description: Endpoint base del servicio externo
+    type: String
+    defaultValue: "https://api.example.com"
+    isRequired: true
+    hint: Base HTTPS URL without trailing slash
+  - name: MaxRetries
+    displayName: Max Retries
+    description: Numero maximo de reintentos
+    type: Number
+    defaultValue: "3"
+    isRequired: true
+  - name: EnableNotifications
+    displayName: Enable Notifications
+    description: Habilita el envio de notificaciones externas
+    type: Boolean
+    defaultValue: "yes"
+  - name: RoutingConfig
+    displayName: Routing Config
+    description: Configuracion JSON de enrutamiento
+    type: Json
+    defaultValue: '{"timeoutSeconds":30,"mode":"sync"}'
+    valueSchema: '{"type":"object","properties":{"timeoutSeconds":{"type":"integer"},"mode":{"type":"string"}}}'
+  - name: SharePointSite
+    displayName: SharePoint Site
+    description: Referencia a sitio SharePoint de documentos
+    type: DataSource
+    apiId: /providers/Microsoft.PowerApps/apis/shared_sharepointonline
+    parameterKey: dataset
+  - name: ExternalApiKeyRef
+    displayName: External API Key (Key Vault)
+    description: Referencia al secreto en Azure Key Vault
+    type: Secret
+    secretStore: AzureKeyVault
+    defaultValue: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-lab/providers/Microsoft.KeyVault/vaults/kv-lab/secrets/external-api-key
+  - name: InternalWebhookSecret
+    displayName: Internal Webhook Secret
+    description: Secreto gestionado en Microsoft Dataverse (valor inyectado solo por override local)
+    type: Secret
+    secretStore: MicrosoftDataverse

@@ -88,7 +88,7 @@ public sealed class SolutionService(IOrganizationService service)
             service.Execute(new PublishXmlRequest { ParameterXml = xml.ToString() });
     }
 
-    public (Guid SolutionId, string UniqueName, string FriendlyName, bool IsManaged, string PublisherName, string Prefix, int OptionValuePrefix, HashSet<Guid> EntityIds, HashSet<Guid> EntityIncludeAllIds, HashSet<Guid> OptionSetIds, HashSet<Guid> RoleIds, HashSet<Guid> FormIds, HashSet<Guid> ViewIds) InspectSolution(SolutionDefinition s)
+    public (Guid SolutionId, string UniqueName, string FriendlyName, bool IsManaged, string PublisherName, string Prefix, int OptionValuePrefix, HashSet<Guid> EntityIds, HashSet<Guid> EntityIncludeAllIds, HashSet<Guid> OptionSetIds, HashSet<Guid> RoleIds, HashSet<Guid> FormIds, HashSet<Guid> ViewIds, HashSet<Guid> EnvironmentVariableDefinitionIds, HashSet<Guid> EnvironmentVariableValueIds) InspectSolution(SolutionDefinition s)
     {
         Entity? sol = !string.IsNullOrWhiteSpace(s.Id) && Guid.TryParse(s.Id, out var solId)
             ? SolutionById(solId)
@@ -105,7 +105,7 @@ public sealed class SolutionService(IOrganizationService service)
 
         var members = new QueryExpression("solutioncomponent") { ColumnSet = new ColumnSet("objectid", "componenttype", "rootcomponentbehavior") };
         members.Criteria.AddCondition("solutionid", ConditionOperator.Equal, sol.Id);
-        members.Criteria.AddCondition("componenttype", ConditionOperator.In, 1, 9, 20, 26, 60);
+        members.Criteria.AddCondition("componenttype", ConditionOperator.In, 1, 9, 20, 26, 60, EnvironmentVariableService.ComponentTypeDefinition, EnvironmentVariableService.ComponentTypeValue);
         var result = service.RetrieveMultiple(members);
 
         var entityIds = new HashSet<Guid>();
@@ -114,6 +114,8 @@ public sealed class SolutionService(IOrganizationService service)
         var roleIds = new HashSet<Guid>();
         var formIds = new HashSet<Guid>();
         var viewIds = new HashSet<Guid>();
+        var envVarDefIds = new HashSet<Guid>();
+        var envVarValIds = new HashSet<Guid>();
         foreach (var row in result.Entities)
         {
             var objId = (Guid)row["objectid"];
@@ -128,9 +130,11 @@ public sealed class SolutionService(IOrganizationService service)
             else if (compType == 20) roleIds.Add(objId);
             else if (compType == 26) viewIds.Add(objId);
             else if (compType == 60) formIds.Add(objId);
+            else if (compType == EnvironmentVariableService.ComponentTypeDefinition) envVarDefIds.Add(objId);
+            else if (compType == EnvironmentVariableService.ComponentTypeValue) envVarValIds.Add(objId);
         }
 
-        return (sol.Id, uniqueName, friendlyName, isManaged, pubName, prefix, optPrefix, entityIds, entityIncludeAllIds, optionSetIds, roleIds, formIds, viewIds);
+        return (sol.Id, uniqueName, friendlyName, isManaged, pubName, prefix, optPrefix, entityIds, entityIncludeAllIds, optionSetIds, roleIds, formIds, viewIds, envVarDefIds, envVarValIds);
     }
 
     public void Process(string name, bool export)

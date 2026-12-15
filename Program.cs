@@ -47,7 +47,8 @@ try
     else
     {
         var execution = configuration.GetSection("Execution").Get<ExecutionSettings>() ?? new();
-        new ProvisioningService(client).Execute(schema!, command == "apply", approve, execution.PublishAfterApply);
+        var envVarOverrides = DataverseConnection.BindEnvironmentVariableOverrides(configuration);
+        new ProvisioningService(client).Execute(schema!, command == "apply", approve, execution.PublishAfterApply, envVarOverrides);
     }
     return 0;
 }
@@ -262,5 +263,14 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
         appQuery.Criteria.AddCondition("componenttype", ConditionOperator.Equal, 80);
         var apps = client.RetrieveMultiple(appQuery).Entities;
         Console.WriteLine($"=== MODEL-DRIVEN APPS IN SOLUTION: {apps.Count} ===");
+    }
+
+    if (schema.EnvironmentVariables.Count > 0)
+    {
+        new EnvironmentVariableService(client).Verify(
+            schema,
+            sol.EnvironmentVariableDefinitionIds,
+            sol.EnvironmentVariableValueIds,
+            Console.Out);
     }
 }

@@ -76,6 +76,7 @@ public static class SchemaService
             merged.Forms.AddRange(imported.Forms);
             merged.Views.AddRange(imported.Views);
             merged.SecurityRoles.AddRange(imported.SecurityRoles);
+            merged.EnvironmentVariables.AddRange(imported.EnvironmentVariables);
         }
 
         merged.Choices.AddRange(current.Choices);
@@ -85,6 +86,7 @@ public static class SchemaService
         merged.Forms.AddRange(current.Forms);
         merged.Views.AddRange(current.Views);
         merged.SecurityRoles.AddRange(current.SecurityRoles);
+        merged.EnvironmentVariables.AddRange(current.EnvironmentVariables);
 
         return merged;
     }

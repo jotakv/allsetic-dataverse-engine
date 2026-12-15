@@ -1,0 +1,86 @@
+version: 1
+languageCode: 1033
+solution:
+  name: CaseFlow
+  id: 0bc6ef74-5af6-f111-a2ce-6045bd8c2903
+  publisher: Allsetic
+  prefix: al
+
+environmentVariables:
+  # --- Pre-existing in CaseFlow DEV (reconciled as NO CHANGE; never duplicated) ---
+  - name: InternalAppBaseUrl
+    displayName: AL Internal App Base Url
+    type: String
+    isRequired: false
+
+  - name: NotificationsEnabled
+    displayName: AL Notifications Enabled
+    type: String
+    defaultValue: "false"
+    isRequired: false
+
+  # --- Missing CaseFlow core environment variables ---
+  - name: PortalBaseUrl
+    displayName: AL Portal Base Url
+    description: Base URL of the Power Pages external portal used in applicant links (§17.3, §14.1).
+    type: String
+    isRequired: false
+
+  - name: EnvironmentCode
+    displayName: AL Environment Code
+    description: Environment identifier (DEV, TEST, UAT, PROD) for non-production tagging and correlation (§17.1, §17.4).
+    type: String
+    defaultValue: "DEV"
+    isRequired: true
+
+  - name: NotificationSenderEmail
+    displayName: AL Notification Sender Email
+    description: Authorized shared mailbox or technical sender email per environment for outgoing notifications (§12.2, §12.4, §17.4).
+    type: String
+    isRequired: false
+
+  - name: SupportNotificationEmail
+    displayName: AL Support Notification Email
+    description: Technical support email or mailbox receiving unrecoverable flow errors from CATCH scopes (§12.6, §12.8).
+    type: String
+    isRequired: false
+
+  - name: TestNotificationOverrideEmail
+    displayName: AL Test Notification Override Email
+    description: Safe redirect email for DEV/TEST/UAT environments to prevent sending notifications to external addresses during testing (empty in PROD) (§15.7, §17.5).
+    type: String
+    isRequired: false
+
+  - name: NotificationMaxRetries
+    displayName: AL Notification Max Retries
+    description: Maximum number of controlled retries for transient notification delivery failures before escalating to support (§12.5, §12.6).
+    type: Number
+    defaultValue: "3"
+    isRequired: true
+
+  - name: NotificationRetryDelayMinutes
+    displayName: AL Notification Retry Delay Minutes
+    description: Base wait interval in minutes between controlled notification delivery retries (§12.5, §12.6).
+    type: Number
+    defaultValue: "5"
+    isRequired: true
+
+  - name: AutoAssignmentEnabled
+    displayName: AL Auto Assignment Enabled
+    description: Enables or disables automatic assignment via al_assignmentrule in CF_RequestSubmitted; when no, submitted requests remain pending manual assignment (§12.2, DP-03).
+    type: Boolean
+    defaultValue: "yes"
+    isRequired: true
+
+  - name: DefaultFallbackOfficerTeamId
+    displayName: AL Default Fallback Officer Team Id
+    description: Environment-specific GUID of the fallback administrative officer team when no assignment rule or request type default team applies (§12.2, §17.4).
+    type: String
+    isRequired: false
+
+  - name: AutoCloseOnResolutionNotification
+    displayName: AL Auto Close On Resolution Notification
+    description: Conservative switch (default no while DP-11 remains open) controlling whether a resolved request closes automatically after communication confirmation (§6.3, DP-11).
+    type: Boolean
+    defaultValue: "no"
+    isRequired: true

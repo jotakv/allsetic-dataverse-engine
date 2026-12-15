@@ -45,7 +45,12 @@ public sealed partial class ProvisioningService(IOrganizationService service)
         RetrieveAsIfPublished = true
     })).EntityMetadata;
 
-    public void Execute(SchemaDefinition definition, bool apply, bool approve = false, bool publish = false)
+    public void Execute(
+        SchemaDefinition definition,
+        bool apply,
+        bool approve = false,
+        bool publish = false,
+        IReadOnlyDictionary<string, string>? environmentVariableOverrides = null)
     {
         schema = definition;
         new SchemaValidator(schema).Validate();
@@ -130,6 +135,7 @@ public sealed partial class ProvisioningService(IOrganizationService service)
         var roles = new RoleService(service);
         foreach (var role in schema.SecurityRoles)
             roles.Prepare(role, Solution.Name, plan, t => existing.GetValueOrDefault(t), t => Read(Logical(t)));
+        new EnvironmentVariableService(service).Prepare(schema, plan, environmentVariableOverrides);
         if (publish) plan.Add("PUBLISH", Solution.Name, () => solutions.Publish(schema.Tables.Select(t => Logical(t.Name)),
             schema.Choices.Select(c => Logical(c.Name))));
         plan.Execute(apply, approve);

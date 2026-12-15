@@ -248,5 +248,8 @@ public sealed class SchemaValidator(SchemaDefinition schema)
                 }
             }
         }
+        Unique(schema.EnvironmentVariables.Select(e => e.Name), "environmentVariable");
+        foreach (var ev in schema.EnvironmentVariables)
+            EnvironmentVariableService.ValidateDefinition(ev);
     }
 }

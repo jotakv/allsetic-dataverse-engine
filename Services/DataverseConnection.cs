@@ -84,6 +84,21 @@ public static class DataverseConnection
         return settings;
     }
 
+    public static Dictionary<string, string> BindEnvironmentVariableOverrides(IConfiguration configuration)
+    {
+        var overrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var section = configuration.GetSection("EnvironmentVariables");
+        foreach (var child in section.GetChildren())
+        {
+            if (child.Value != null)
+            {
+                overrides[child.Key] = child.Value;
+            }
+        }
+
+        return overrides;
+    }
+
     private static void ApplyEnvironmentVariableOverrides(DataverseSettings settings)
     {
         // Allows production / Azure App Service deployments to inject secrets

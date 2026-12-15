@@ -26,6 +26,8 @@ allsetic-dataverse-engine/
 │   ├── TableService.cs
 │   ├── ColumnService.cs
 │   ├── RelationshipService.cs
+│   ├── RoleService.cs
+│   ├── EnvironmentVariableService.cs
 │   └── ProvisioningService.cs
 ├── environments/
 │   ├── customer-a.example.json
@@ -40,7 +42,7 @@ allsetic-dataverse-engine/
 └── allsetic-dataverse-engine.csproj
 ```
 
-Los servicios de metadatos (`SchemaService`, `MetadataFactory`, `TableService`, `ColumnService`, `RelationshipService` y `ProvisioningService`) trabajan contra `IOrganizationService` / `ServiceClient` y **desconocen qué modalidad de autenticación se ha usado**.
+Los servicios de aprovisionamiento (`SchemaService`, `MetadataFactory`, `TableService`, `ColumnService`, `RelationshipService`, `RoleService`, `EnvironmentVariableService` y `ProvisioningService`) trabajan contra `IOrganizationService` / `ServiceClient` y **desconocen qué modalidad de autenticación se ha usado**.
 
 ---
 
@@ -224,7 +226,7 @@ Para despliegues en **Azure App Service** o pipelines CI/CD, puedes sobrescribir
 
 ## 11. Aprovisionamiento declarativo v1
 
-Consulta la [auditoría inicial](AUDIT.md) y el [YAML completo](schemas/examples/full.yaml). La CLI usa SchemaService → SchemaValidator → ProvisioningService → ChangePlan. SolutionService gestiona soluciones y publicación. MetadataSteps reúne choices, relaciones y claves. ComponentXml construye el XML que UserInterface envía al SDK. RoleService resuelve privilegios desde los metadatos de cada tabla.
+Consulta la [auditoría inicial](AUDIT.md) y el [YAML completo](schemas/examples/full.yaml). La CLI usa SchemaService → SchemaValidator → ProvisioningService → ChangePlan. SolutionService gestiona soluciones y publicación. MetadataSteps reúne choices, relaciones y claves. ComponentXml construye el XML que UserInterface envía al SDK. RoleService resuelve privilegios desde los metadatos de cada tabla. EnvironmentVariableService gestiona definiciones (`environmentvariabledefinition`, componente 380) y valores por entorno (`environmentvariablevalue`, componente 381).
 
 Dependencias directas de ejecución en el [proyecto](allsetic-dataverse-engine.csproj). Se mantienen Dataverse.Client 1.2.27, Configuration 11.0.1 y YamlDotNet 18.1.1. Se fijan System.Security.Cryptography.Xml y Pkcs 10.0.16 para evitar las versiones transitivas con avisos de NuGet.
 
@@ -258,7 +260,7 @@ dotnet run -- publish AllseticLab
 - **validate** funciona sin conexión. Comprueba estructura, tipos, duplicados, referencias y generación de XML. No sustituye la validación del servidor.
 - **plan** y **diff** ejecutan la misma comparación de lectura. CREATE indica alta, EXISTS presencia con comparación parcial, NO CHANGE equivalencia en los campos comparados, WAIT indexación pendiente. REQUEST muestra permisos solicitados. PUBLISH indica la publicación prevista.
 - **apply** reconstruye el plan. CONFLICT y UNSUPPORTED UPDATE bloquean el lote antes de escribir. UPDATE requiere revisar todo el plan y ejecutar `dotnet run -- apply schemas/examples/full.yaml --approve-updates`. La aprobación cubre todos los UPDATE del lote. No hay DELETE ni se deducen bajas por omisión. AllowDestructiveChanges no activa borrados.
-- El orden es publisher, solución, tablas, choices, columnas, relaciones, claves, formularios, vistas, roles y publicación si Execution.PublishAfterApply está activo. Los identificadores y privilegios de tablas nuevas se resuelven durante apply. Los cambios no son transaccionales. Guarda la salida de consola con `2>&1 | Tee-Object -FilePath run.log`. Si falla, revisa RUN/DONE, corrige el origen y repite diff antes de reintentar.
+- El orden es publisher, solución, tablas, choices, columnas, relaciones, claves, formularios, vistas, roles, variables de entorno y publicación si Execution.PublishAfterApply está activo. Los identificadores y privilegios de tablas nuevas se resuelven durante apply. Los cambios no son transaccionales. Guarda la salida de consola con `2>&1 | Tee-Object -FilePath run.log`. Si falla, revisa RUN/DONE, corrige el origen y repite diff antes de reintentar.
 - **publish** usa PublishXml sobre tablas y choices presentes como componentes en la solución. Puede publicar otras ediciones pendientes de esos mismos componentes. No publica toda la organización. **export** crea un archivo local nuevo AllseticLab.export.yaml de tablas propias y campos escalares representables, en inglés. No sobrescribe archivos. No es copia de seguridad ni reconstruye relaciones, choices, claves, UI o seguridad. Se limita a la primera página y falla si hay más.
 - Los comandos conectados aceptan `--env customer-a` al final. No guardes secretos en YAML.
 
@@ -275,6 +277,7 @@ Cada archivo incluye sus dependencias. Se pueden usar por separado en un entorno
 | [Formularios](schemas/examples/forms.yaml) | Main, QuickCreate con quickCreate habilitado y una pestaña, QuickView de lectura. Secciones de 1–4 columnas, orden, visible, labels, hidden y required de control. La obligatoriedad de negocio se declara en columna. |
 | [Vistas](schemas/examples/views.yaml) | Public y System son SavedQuery de tipo 0. Filtros AND con eq, ne, gt, ge, lt, le, like, not-like, null y not-null. Orden ascending o descending. El ejemplo completo incluye enlaces externos por lookup y $id. |
 | [Roles](schemas/examples/securityRoles.yaml) | businessUnit acepta GUID y por defecto usa la raíz. Create, Read, Write, Delete, Append, AppendTo, Assign y Share en camelCase. Basic/User, Local/BusinessUnit, Deep/ParentChildBusinessUnit y Global/Organization. None exige ausencia. |
+| [Variables de entorno](schemas/examples/environmentVariables.yaml) | `environmentVariables`: tipos `String`, `Number`, `Boolean` (normalizado a `yes`/`no`), `Json`, `DataSource` (`apiId` + `parameterKey`) y `Secret` (`AzureKeyVault` o `MicrosoftDataverse`). Soporta `defaultValue`, `currentValue` opcional, `isRequired`, `hint`, `valueSchema`, `includeValueInSolution` (false por defecto) y overrides por entorno en `environments/*.local.json` bajo `"EnvironmentVariables"`. |
 
 ### Límites y verificación
 
@@ -283,6 +286,7 @@ Cada archivo incluye sus dependencias. Se pueden usar por separado en un entorno
 - Las claves esperan hasta cinco minutos por índice. Ante Failed revisa el trabajo asíncrono y los duplicados. Un timeout deja el índice pendiente de comprobación posterior.
 - Formulario identificado por tabla, tipo y nombre visible. Se compara el orden de campos y se conserva el diseño existente. Sin controles File o multiselección, asignación a aplicaciones ni edición de formularios existentes. Vistas por tabla y nombre visible. Cambiar ese nombre puede crear otro componente. Sin vistas personales ni especiales. La normalización XML del servidor puede producir diferencias. Revisa antes de reemplazar FetchXML y LayoutXML de vistas personalizadas. Se bloquean las administradas y predeterminadas.
 - Roles de plantilla, administrados o heredados bloqueados. Solo se agregan privilegios ausentes. Para ampliar uno existente se exige existingId, rol raíz en la solución y aprobación. No se sustituyen niveles existentes ni se revocan permisos. En BU secundaria el alta es local, fuera de la solución. Si una ejecución falla después del alta, recupera el GUID registrado antes de reanudar.
+- Variables de entorno: las definiciones (`environmentvariabledefinition`, componente 380) se asocian a la solución no administrada; los valores actuales (`environmentvariablevalue`, componente 381) se crean fuera de la solución por defecto (`includeValueInSolution: false`) para no arrastrar valores de DEV al exportar soluciones. Omitir `currentValue` (y override local) deja intacto cualquier valor existente; no hay `DELETE`. Cambiar `type` o `secretStore`, o modificar una definición o valor administrado (`ismanaged == true`), produce `CONFLICT`. Los secretos de tipo `MicrosoftDataverse` no se permiten en texto plano en YAML (solo vía sección `"EnvironmentVariables"` en `environments/*.local.json` / `appsettings.local.json`), los de `AzureKeyVault` exigen una ruta válida de recurso Key Vault y ningún valor `Secret` se imprime en consola ni excepciones. Las variables de entorno son registros de tabla y no pasan por `PublishXml`.
 - Hoja de ruta: pruebas de integración repetibles en sandbox, exportación completa, comparación semántica de FormXML y FetchXML, cambios de nivel con revisión individual y soporte de tablas estándar.
 
-Referencias de Microsoft: [FormXML](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/form-xml-schema), [SystemForm](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/systemform), [SavedQuery](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/savedquery), [N:N](https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.messages.createmanytomanyrequest), [opciones](https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.messages.updateoptionvaluerequest), [índices](https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.entitykeyindexstatus), [roles](https://learn.microsoft.com/en-us/dotnet/api/microsoft.crm.sdk.messages.addprivilegesrolerequest), [publicación](https://learn.microsoft.com/en-us/dotnet/api/microsoft.crm.sdk.messages.publishxmlrequest).
+Referencias de Microsoft: [FormXML](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/form-xml-schema), [SystemForm](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/systemform), [SavedQuery](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/savedquery), [N:N](https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.messages.createmanytomanyrequest), [opciones](https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.messages.updateoptionvaluerequest), [índices](https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.entitykeyindexstatus), [roles](https://learn.microsoft.com/en-us/dotnet/api/microsoft.crm.sdk.messages.addprivilegesrolerequest), [publicación](https://learn.microsoft.com/en-us/dotnet/api/microsoft.crm.sdk.messages.publishxmlrequest), [variables de entorno](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/environmentvariables), [EnvironmentVariableDefinition](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/environmentvariabledefinition), [EnvironmentVariableValue](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/environmentvariablevalue).

@@ -6,6 +6,7 @@ public class SchemaDefinition
     public List<FormDefinition> Forms { get; set; } = new();
     public List<ViewDefinition> Views { get; set; } = new();
     public List<RoleDefinition> SecurityRoles { get; set; } = new();
+    public List<EnvironmentVariableDefinition> EnvironmentVariables { get; set; } = new();
     public int Version { get; set; } = 1;
     public int LanguageCode { get; set; } = 1033;
     public SolutionDefinition Solution { get; set; } = new();
@@ -205,4 +206,21 @@ public class GrantDefinition
     public string AppendTo { get; set; } = "";
     public string Assign { get; set; } = "";
     public string Share { get; set; } = "";
+}
+
+public class EnvironmentVariableDefinition
+{
+    public string Name { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Type { get; set; } = "";
+    public string? DefaultValue { get; set; } = null;
+    public string? CurrentValue { get; set; } = null;
+    public bool IsRequired { get; set; } = false;
+    public string Hint { get; set; } = "";
+    public string ValueSchema { get; set; } = "";
+    public string SecretStore { get; set; } = "";
+    public string ApiId { get; set; } = "";
+    public string ParameterKey { get; set; } = "";
+    public bool IncludeValueInSolution { get; set; } = false;
 }
