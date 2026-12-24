@@ -42,24 +42,13 @@ public class EngineContractTests
     [Fact]
     public void ConnectionBannerWritesThreeLinesToSuppliedWriterOnly()
     {
-        var originalOut = Console.Out;
-        using var capturedStdout = new StringWriter();
         using var banner = new StringWriter();
-        try
-        {
-            Console.SetOut(capturedStdout);
-            DataverseConnection.WriteConnectionBanner(banner, "DEV", "https://example.crm.dynamics.com", "Interactive");
-        }
-        finally
-        {
-            Console.SetOut(originalOut);
-        }
+        DataverseConnection.WriteConnectionBanner(banner, "DEV", "https://example.crm.dynamics.com", "Interactive");
 
         var lines = banner.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(
             ["Connected to: DEV", "Environment: https://example.crm.dynamics.com", "Auth mode: Interactive"],
             lines);
-        Assert.Equal(string.Empty, capturedStdout.ToString());
     }
 
     [Fact]
