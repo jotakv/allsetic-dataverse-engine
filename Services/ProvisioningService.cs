@@ -6,11 +6,36 @@ using static SchemaValidator;
 public sealed class ChangePlan
 {
     readonly List<(string Status, string Name, Action? Run)> steps = [];
-    public void Add(string status, string name, Action? run = null) => steps.Add((status, name, run));
-    public void Execute(bool apply, bool approve)
+    public IReadOnlyList<(string Status, string Name)> Steps => steps.Select(s => (s.Status, s.Name)).ToList();
+    public bool HasConflicts => steps.Any(s => s.Status is "CONFLICT" or "UNSUPPORTED UPDATE");
+    public bool HasUnapprovedUpdates(bool approve) => !approve && steps.Any(s => s.Status == "UPDATE");
+    public int DetermineExitCode(bool apply, bool approve) => HasConflicts || HasUnapprovedUpdates(approve) ? 2 : 0;
+
+    public EngineSummary ToSummary()
     {
-        foreach (var s in steps) Console.WriteLine($"[{s.Status}] {s.Name}");
-        Check(!steps.Any(s => s.Status is "CONFLICT" or "UNSUPPORTED UPDATE"), "Resolve conflicts before applying");
+        var summary = new EngineSummary();
+        foreach (var (status, name, _) in steps)
+        {
+            switch (status)
+            {
+                case "CREATE": summary.Created.Add(name); break;
+                case "UPDATE": summary.Updated.Add(name); break;
+                case "NO CHANGE":
+                case "EXISTS": summary.Unchanged.Add(name); break;
+                case "CONFLICT":
+                case "UNSUPPORTED UPDATE":
+                case "WAIT": summary.Blocked.Add($"{status}: {name}"); break;
+            }
+        }
+        return summary;
+    }
+
+    public void Add(string status, string name, Action? run = null) => steps.Add((status, name, run));
+    public void Execute(bool apply, bool approve, bool quiet = false)
+    {
+        if (!quiet)
+            foreach (var s in steps) Console.WriteLine($"[{s.Status}] {s.Name}");
+        Check(!HasConflicts, "Resolve conflicts before applying");
         if (!apply) return;
         Check(approve || !steps.Any(s => s.Status == "UPDATE"), "Review diff and use --approve-updates");
         int completed = 0;
@@ -18,13 +43,16 @@ public sealed class ChangePlan
         {
             foreach (var s in steps.Where(s => s.Run != null))
             {
-                Console.WriteLine($"[RUN] {s.Name}");
+                if (!quiet) Console.WriteLine($"[RUN] {s.Name}");
                 s.Run!();
                 completed++;
-                Console.WriteLine($"[DONE] {s.Name}");
+                if (!quiet) Console.WriteLine($"[DONE] {s.Name}");
             }
         }
-        finally { Console.WriteLine($"Completed {completed}/{steps.Count(s => s.Run != null)} operations"); }
+        finally
+        {
+            if (!quiet) Console.WriteLine($"Completed {completed}/{steps.Count(s => s.Run != null)} operations");
+        }
     }
 }
 
@@ -45,12 +73,13 @@ public sealed partial class ProvisioningService(IOrganizationService service)
         RetrieveAsIfPublished = true
     })).EntityMetadata;
 
-    public void Execute(
+    public ChangePlan Execute(
         SchemaDefinition definition,
         bool apply,
         bool approve = false,
         bool publish = false,
-        IReadOnlyDictionary<string, string>? environmentVariableOverrides = null)
+        IReadOnlyDictionary<string, string>? environmentVariableOverrides = null,
+        bool quiet = false)
     {
         schema = definition;
         new SchemaValidator(schema).Validate();
@@ -138,7 +167,8 @@ public sealed partial class ProvisioningService(IOrganizationService service)
         new EnvironmentVariableService(service).Prepare(schema, plan, environmentVariableOverrides);
         if (publish) plan.Add("PUBLISH", Solution.Name, () => solutions.Publish(schema.Tables.Select(t => Logical(t.Name)),
             schema.Choices.Select(c => Logical(c.Name))));
-        plan.Execute(apply, approve);
+        plan.Execute(apply, approve, quiet);
+        return plan;
     }
 
     bool Same(Label? label, string text) => label?.LocalizedLabels.Any(l => l.LanguageCode == Lcid && l.Label == text) == true;

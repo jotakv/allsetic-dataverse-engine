@@ -134,7 +134,8 @@ public static class DataverseConnection
 
     public static async Task<ServiceClient> ConnectAsync(
         IConfiguration configuration,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        TextWriter? bannerWriter = null)
     {
         var settings = BindAndResolveSettings(configuration);
 
@@ -157,11 +158,25 @@ public static class DataverseConnection
                 "Could not connect to Dataverse.");
         }
 
-        Console.WriteLine($"Connected to: {settings.EnvironmentName}");
-        Console.WriteLine($"Environment: {settings.EnvironmentUrl}");
-        Console.WriteLine($"Auth mode: {provider.Mode}");
+        WriteConnectionBanner(
+            bannerWriter ?? Console.Out,
+            settings.EnvironmentName,
+            settings.EnvironmentUrl,
+            provider.Mode);
 
         return client;
+    }
+
+    public static void WriteConnectionBanner(
+        TextWriter writer,
+        string? environmentName,
+        string? environmentUrl,
+        string authMode)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteLine($"Connected to: {environmentName}");
+        writer.WriteLine($"Environment: {environmentUrl}");
+        writer.WriteLine($"Auth mode: {authMode}");
     }
 
     public static ServiceClient Connect(IConfiguration configuration)

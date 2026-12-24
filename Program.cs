@@ -4,83 +4,295 @@ using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
+using System.Diagnostics;
 using System.ServiceModel;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
+var sw = Stopwatch.StartNew();
+var cli = args.ToList();
+var command = cli.FirstOrDefault()?.ToLowerInvariant() ?? "";
+var jsonMode = cli.Remove("--json");
+var approve = cli.Remove("--approve-updates");
+string? environment = null;
+
+// In --json mode stdout must carry only the JSON envelope. Keep the real stdout for
+// the envelope and route any incidental Console.Out writes (service progress lines,
+// connection banner) to stderr so they cannot corrupt the machine-readable output.
+var jsonOut = Console.Out;
+if (jsonMode)
+    Console.SetOut(Console.Error);
+
 try
 {
-    var cli = args.ToList();
-    var command = cli.FirstOrDefault()?.ToLowerInvariant();
-    string? environment = null;
-    var approve = cli.Remove("--approve-updates");
-    if (cli.Count >= 3 && cli[^2] is "--env" or "--environment" or "-e")
+    for (var i = 0; i < cli.Count - 1; i++)
     {
-        environment = cli[^1];
-        SchemaValidator.Check(!string.IsNullOrWhiteSpace(environment), "Missing environment");
-        cli.RemoveRange(cli.Count - 2, 2);
+        if (cli[i] is "--env" or "--environment" or "-e")
+        {
+            environment = cli[i + 1];
+            SchemaValidator.Check(!string.IsNullOrWhiteSpace(environment), "Missing environment");
+            cli.RemoveRange(i, 2);
+            break;
+        }
     }
-    SchemaValidator.Check((!approve || command == "apply") &&
-        (command == "connect" && cli.Count == 1 || cli.Count == 2 &&
-         command is "validate" or "plan" or "diff" or "apply" or "verify" or "export" or "publish"),
-        "Usage: connect | validate/plan/diff/apply/verify <yaml> | export/publish <solution> [--approve-updates for apply] [--env name]");
+
+    SchemaValidator.Check(
+        (!approve || command == "apply") &&
+        (!jsonMode || command is "validate" or "plan" or "diff" or "apply" or "verify" or "inspect") &&
+        (command == "connect" && cli.Count == 1 ||
+         cli.Count == 2 && command is "validate" or "plan" or "diff" or "apply" or "verify" or "inspect" or "export" or "publish"),
+        "Usage: connect | validate/plan/diff/apply/verify <yaml> | inspect/export/publish <solution> [--approve-updates for apply] [--json] [--env name]");
+
+    var envLabel = string.IsNullOrWhiteSpace(environment) ? "local" : environment;
     SchemaDefinition? schema = null;
     if (command is "validate" or "plan" or "diff" or "apply" or "verify")
     {
         schema = SchemaService.Load(cli[1]);
         new SchemaValidator(schema).Validate();
-        if (command == "validate") { Console.WriteLine("Valid schema (offline)"); return 0; }
+        if (command == "validate")
+        {
+            if (jsonMode)
+            {
+                var res = new EngineResult
+                {
+                    Success = true,
+                    ExitCode = 0,
+                    Operation = "validate",
+                    Environment = envLabel,
+                    RuntimeVerified = false,
+                    Dependencies = string.IsNullOrWhiteSpace(schema.Solution.Name) ? [] : [$"solution:{schema.Solution.Name}"],
+                    Evidence = new()
+                    {
+                        ["schemaPath"] = cli[1],
+                        ["solution"] = schema.Solution.Name,
+                        ["prefix"] = schema.Solution.Prefix,
+                        ["tables"] = schema.Tables.Count,
+                        ["choices"] = schema.Choices.Count,
+                        ["relationships"] = schema.Relationships.Count,
+                        ["keys"] = schema.Keys.Count,
+                        ["forms"] = schema.Forms.Count,
+                        ["views"] = schema.Views.Count,
+                        ["securityRoles"] = schema.SecurityRoles.Count,
+                        ["environmentVariables"] = schema.EnvironmentVariables.Count
+                    },
+                    DurationMs = sw.ElapsedMilliseconds
+                };
+                jsonOut.WriteLine(res.ToJson());
+            }
+            else
+            {
+                Console.WriteLine("Valid schema (offline)");
+            }
+            return 0;
+        }
     }
-    if (command is "publish" or "export")
+
+    if (command is "inspect" or "publish" or "export")
         SchemaValidator.Check(Regex.IsMatch(cli[1], "^[a-zA-Z][a-zA-Z0-9_]*$"), "Invalid solution name");
+
     var configuration = DataverseConnection.LoadConfiguration(environment);
-    using var client = await DataverseConnection.ConnectAsync(configuration);
+    var dvSettings = configuration.GetSection("Dataverse").Get<DataverseSettings>() ?? new();
+    var execution = configuration.GetSection("Execution").Get<ExecutionSettings>() ?? new();
+    using var client = await DataverseConnection.ConnectAsync(configuration, bannerWriter: jsonMode ? Console.Error : Console.Out);
+
     if (command == "connect")
     {
         var who = (WhoAmIResponse)client.Execute(new WhoAmIRequest());
         Console.WriteLine($"User ID: {who.UserId}\nOrganization ID: {who.OrganizationId}\nBusiness Unit ID: {who.BusinessUnitId}");
+        return 0;
     }
-    else if (command is "publish" or "export")
-        new SolutionService(client).Process(cli[1], command == "export");
-    else if (command == "verify")
-        VerifySchema(client, schema!);
-    else
+
+    if (command == "inspect")
     {
-        var execution = configuration.GetSection("Execution").Get<ExecutionSettings>() ?? new();
-        var envVarOverrides = DataverseConnection.BindEnvironmentVariableOverrides(configuration);
-        new ProvisioningService(client).Execute(schema!, command == "apply", approve, execution.PublishAfterApply, envVarOverrides);
+        var sol = new SolutionService(client).InspectSolution(new SolutionDefinition { Name = cli[1] });
+        if (jsonMode)
+        {
+            var res = new EngineResult
+            {
+                Success = true,
+                ExitCode = 0,
+                Operation = "inspect",
+                Environment = envLabel,
+                RuntimeVerified = true,
+                Dependencies = [$"solution:{sol.UniqueName}"],
+                Evidence = new()
+                {
+                    ["solutionId"] = sol.SolutionId,
+                    ["uniqueName"] = sol.UniqueName,
+                    ["friendlyName"] = sol.FriendlyName,
+                    ["isManaged"] = sol.IsManaged,
+                    ["publisherName"] = sol.PublisherName,
+                    ["prefix"] = sol.Prefix,
+                    ["optionValuePrefix"] = sol.OptionValuePrefix,
+                    ["entityCount"] = sol.EntityIds.Count,
+                    ["optionSetCount"] = sol.OptionSetIds.Count,
+                    ["roleCount"] = sol.RoleIds.Count,
+                    ["formCount"] = sol.FormIds.Count,
+                    ["viewCount"] = sol.ViewIds.Count,
+                    ["environmentVariableDefinitionCount"] = sol.EnvironmentVariableDefinitionIds.Count,
+                    ["environmentVariableValueCount"] = sol.EnvironmentVariableValueIds.Count
+                },
+                DurationMs = sw.ElapsedMilliseconds
+            };
+            jsonOut.WriteLine(res.ToJson());
+        }
+        else
+        {
+            Console.WriteLine($"Solution: {sol.UniqueName} ({sol.FriendlyName}) | Id={sol.SolutionId} | Managed={sol.IsManaged} | Publisher={sol.PublisherName} | Prefix={sol.Prefix}");
+            Console.WriteLine($"Components: Entities={sol.EntityIds.Count}, Choices={sol.OptionSetIds.Count}, Roles={sol.RoleIds.Count}, Forms={sol.FormIds.Count}, Views={sol.ViewIds.Count}, EnvVarDefs={sol.EnvironmentVariableDefinitionIds.Count}, EnvVarVals={sol.EnvironmentVariableValueIds.Count}");
+        }
+        return 0;
     }
-    return 0;
+
+    if (command is "publish" or "export")
+    {
+        new SolutionService(client).Process(cli[1], command == "export");
+        return 0;
+    }
+
+    if (command == "verify")
+    {
+        var (missing, present, solutionName) = VerifySchema(client, schema!, quiet: jsonMode);
+        var exitCode = missing.Count > 0 ? 2 : 0;
+        if (jsonMode)
+        {
+            var res = new EngineResult
+            {
+                Success = exitCode == 0,
+                ExitCode = exitCode,
+                Operation = "verify",
+                Environment = envLabel,
+                RuntimeVerified = true,
+                Dependencies = [$"solution:{solutionName}"],
+                Summary = new EngineSummary { Unchanged = present, Blocked = missing },
+                Warnings = missing.Count > 0 ? [$"{missing.Count} declared component(s) missing or drifted"] : [],
+                Evidence = new() { ["schemaPath"] = cli[1], ["solution"] = solutionName },
+                DurationMs = sw.ElapsedMilliseconds
+            };
+            jsonOut.WriteLine(res.ToJson());
+        }
+        return exitCode;
+    }
+
+    if (command == "apply")
+    {
+        var who = (WhoAmIResponse)client.Execute(new WhoAmIRequest());
+        EnvironmentGuard.ValidateForApply(dvSettings, execution, who.OrganizationId);
+    }
+
+    var envVarOverrides = DataverseConnection.BindEnvironmentVariableOverrides(configuration);
+    ChangePlan plan;
+    try
+    {
+        plan = new ProvisioningService(client).Execute(
+            schema!,
+            command == "apply",
+            approve,
+            execution.PublishAfterApply,
+            envVarOverrides,
+            quiet: jsonMode);
+    }
+    catch (SchemaException ex) when (ex.Message is "Resolve conflicts before applying" or "Review diff and use --approve-updates")
+    {
+        throw new BlockedException(ex.Message);
+    }
+
+    var planExit = plan.DetermineExitCode(command == "apply", approve);
+    if (jsonMode)
+    {
+        var warnings = new List<string>();
+        if (plan.HasUnapprovedUpdates(approve))
+            warnings.Add("Plan contains updates requiring --approve-updates");
+        if (plan.HasConflicts)
+            warnings.Add("Plan contains conflicts or unsupported updates");
+
+        var res = new EngineResult
+        {
+            Success = planExit == 0,
+            ExitCode = planExit,
+            Operation = command,
+            Environment = envLabel,
+            RuntimeVerified = command == "apply",
+            Dependencies = [$"solution:{schema!.Solution.Name}"],
+            Summary = plan.ToSummary(),
+            Warnings = warnings,
+            Evidence = new() { ["schemaPath"] = cli[1], ["solution"] = schema.Solution.Name },
+            DurationMs = sw.ElapsedMilliseconds
+        };
+        jsonOut.WriteLine(res.ToJson());
+    }
+    return planExit;
 }
-catch (SchemaException e) { Console.Error.WriteLine(e.Message); }
-catch (FileNotFoundException e) { Console.Error.WriteLine($"File missing: {e.FileName}"); }
-catch (YamlDotNet.Core.YamlException e) { Console.Error.WriteLine($"Invalid YAML at {e.Start}"); }
+catch (BlockedException e)
+{
+    EmitError(jsonOut, jsonMode, command, environment, 2, e.Message, sw.ElapsedMilliseconds);
+    return 2;
+}
+catch (SchemaException e)
+{
+    EmitError(jsonOut, jsonMode, command, environment, 1, e.Message, sw.ElapsedMilliseconds);
+}
+catch (FileNotFoundException e)
+{
+    EmitError(jsonOut, jsonMode, command, environment, 1, $"File missing: {e.FileName}", sw.ElapsedMilliseconds);
+}
+catch (YamlDotNet.Core.YamlException e)
+{
+    EmitError(jsonOut, jsonMode, command, environment, 1, $"Invalid YAML at {e.Start}", sw.ElapsedMilliseconds);
+}
 catch (FaultException<OrganizationServiceFault> e)
 {
-    Console.Error.WriteLine($"Dataverse fault {e.Detail.ErrorCode:X8}, activity {e.Detail.ActivityId}: {e.Detail.Message}");
+    EmitError(jsonOut, jsonMode, command, environment, 1, $"Dataverse fault {e.Detail.ErrorCode:X8}, activity {e.Detail.ActivityId}: {e.Detail.Message}", sw.ElapsedMilliseconds);
 }
 catch (Exception e)
 {
-    Console.Error.WriteLine($"Execution failed ({e.GetType().Name}): {e.Message}");
+    var details = new List<string> { $"Execution failed ({e.GetType().Name}): {e.Message}" };
     var inner = e.InnerException;
     while (inner != null)
     {
-        Console.Error.WriteLine($"  Detail: {inner.Message}");
+        details.Add($"Detail: {inner.Message}");
         inner = inner.InnerException;
     }
+    EmitError(jsonOut, jsonMode, command, environment, 1, string.Join(" | ", details), sw.ElapsedMilliseconds);
 }
 return 1;
 
-static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
+static void EmitError(TextWriter jsonOut, bool jsonMode, string command, string? environment, int exitCode, string message, long durationMs)
 {
+    if (jsonMode)
+    {
+        var res = new EngineResult
+        {
+            Success = false,
+            ExitCode = exitCode,
+            Operation = command,
+            Environment = string.IsNullOrWhiteSpace(environment) ? "local" : environment,
+            RuntimeVerified = false,
+            Errors = [message],
+            DurationMs = durationMs
+        };
+        jsonOut.WriteLine(res.ToJson());
+    }
+    else
+    {
+        Console.Error.WriteLine(message);
+    }
+}
+
+static (List<string> Missing, List<string> Present, string SolutionName) VerifySchema(IOrganizationService client, SchemaDefinition schema, bool quiet)
+{
+    var missing = new List<string>();
+    var present = new List<string>();
     var solSvc = new SolutionService(client);
     var sol = solSvc.InspectSolution(schema.Solution);
     var prefix = schema.Solution.Prefix;
 
-    Console.WriteLine("=== SOLUTION ===");
-    Console.WriteLine($"SolutionId={sol.SolutionId} | UniqueName={sol.UniqueName} | FriendlyName={sol.FriendlyName} | IsManaged={sol.IsManaged} | Publisher={sol.PublisherName} | Prefix={sol.Prefix} | OptionValuePrefix={sol.OptionValuePrefix}");
+    void Log(string text) { if (!quiet) Console.WriteLine(text); }
 
-    Console.WriteLine($"=== GLOBAL CHOICES ({schema.Choices.Count}) ===");
+    Log("=== SOLUTION ===");
+    Log($"SolutionId={sol.SolutionId} | UniqueName={sol.UniqueName} | FriendlyName={sol.FriendlyName} | IsManaged={sol.IsManaged} | Publisher={sol.PublisherName} | Prefix={sol.Prefix} | OptionValuePrefix={sol.OptionValuePrefix}");
+
+    Log($"=== GLOBAL CHOICES ({schema.Choices.Count}) ===");
     var allSets = ((RetrieveAllOptionSetsResponse)client.Execute(new RetrieveAllOptionSetsRequest
     {
         RetrieveAsIfPublished = true
@@ -93,16 +305,18 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
         {
             var inSol = meta.MetadataId.HasValue && sol.OptionSetIds.Contains(meta.MetadataId.Value);
             var opts = string.Join(", ", meta.Options.Select(o => $"{o.Label?.UserLocalizedLabel?.Label}({o.Value})"));
-            Console.WriteLine($"CHOICE {logical} | InSolution={inSol} | Id={meta.MetadataId} | Options=[{opts}]");
+            Log($"CHOICE {logical} | InSolution={inSol} | Id={meta.MetadataId} | Options=[{opts}]");
+            present.Add($"choice:{logical}");
         }
         else
         {
-            Console.WriteLine($"CHOICE {logical} | MISSING");
+            Log($"CHOICE {logical} | MISSING");
+            missing.Add($"choice:{logical}");
         }
     }
 
     var tableIncludeAll = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-    Console.WriteLine($"=== TABLES ({schema.Tables.Count}) ===");
+    Log($"=== TABLES ({schema.Tables.Count}) ===");
     foreach (var t in schema.Tables)
     {
         var logical = $"{prefix}_{t.Name}".ToLowerInvariant();
@@ -119,7 +333,8 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
             var incAll = e.MetadataId.HasValue && sol.EntityIncludeAllIds.Contains(e.MetadataId.Value);
             tableIncludeAll[logical] = incAll;
             var customCols = e.Attributes.Where(a => a.IsCustomAttribute == true && a.AttributeOf == null).OrderBy(a => a.LogicalName).ToList();
-            Console.WriteLine($"TABLE {e.LogicalName} | Display={e.DisplayName?.UserLocalizedLabel?.Label} | Ownership={e.OwnershipType} | PrimaryId={e.PrimaryIdAttribute} | PrimaryName={e.PrimaryNameAttribute} | CustomCols={customCols.Count} | InSolution={inSol} | IncludeAllSubcomponents={incAll} | Id={e.MetadataId}");
+            Log($"TABLE {e.LogicalName} | Display={e.DisplayName?.UserLocalizedLabel?.Label} | Ownership={e.OwnershipType} | PrimaryId={e.PrimaryIdAttribute} | PrimaryName={e.PrimaryNameAttribute} | CustomCols={customCols.Count} | InSolution={inSol} | IncludeAllSubcomponents={incAll} | Id={e.MetadataId}");
+            present.Add($"table:{e.LogicalName}");
 
             foreach (var a in customCols)
             {
@@ -134,28 +349,25 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
                     LookupAttributeMetadata l => $"Targets=[{string.Join(",", l.Targets ?? [])}]",
                     _ => ""
                 };
-                Console.WriteLine($"  COL {a.LogicalName} | Display={a.DisplayName?.UserLocalizedLabel?.Label} | Type={a.AttributeType} | Required={a.RequiredLevel?.Value} | {extra}");
+                Log($"  COL {a.LogicalName} | Display={a.DisplayName?.UserLocalizedLabel?.Label} | Type={a.AttributeType} | Required={a.RequiredLevel?.Value} | {extra}");
             }
 
             foreach (var r in e.ManyToOneRelationships.Where(r => r.IsCustomRelationship == true).OrderBy(r => r.SchemaName))
-            {
-                Console.WriteLine($"  REL {r.SchemaName} | Parent={r.ReferencedEntity} -> Child={r.ReferencingEntity}.{r.ReferencingAttribute} | Delete={r.CascadeConfiguration?.Delete}");
-            }
+                Log($"  REL {r.SchemaName} | Parent={r.ReferencedEntity} -> Child={r.ReferencingEntity}.{r.ReferencingAttribute} | Delete={r.CascadeConfiguration?.Delete}");
 
             foreach (var k in (e.Keys ?? Array.Empty<EntityKeyMetadata>()).OrderBy(k => k.LogicalName))
-            {
-                Console.WriteLine($"  KEY {k.LogicalName} | Cols=[{string.Join("+", k.KeyAttributes ?? [])}] | Status={k.EntityKeyIndexStatus}");
-            }
+                Log($"  KEY {k.LogicalName} | Cols=[{string.Join("+", k.KeyAttributes ?? [])}] | Status={k.EntityKeyIndexStatus}");
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"TABLE {logical} | MISSING ({ex.Message})");
+            Log($"TABLE {logical} | MISSING ({ex.Message})");
+            missing.Add($"table:{logical}");
         }
     }
 
     if (schema.SecurityRoles.Count > 0)
     {
-        Console.WriteLine($"=== SECURITY ROLES ({schema.SecurityRoles.Count}) ===");
+        Log($"=== SECURITY ROLES ({schema.SecurityRoles.Count}) ===");
         var rootBu = solSvc.Find("businessunit", [], ("parentbusinessunitid", null));
         var privilegeLookup = new Dictionary<Guid, (string Table, PrivilegeType Type)>();
 
@@ -178,7 +390,8 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
             var roleEntity = solSvc.Find("role", ["name", "ismanaged"], ("name", roleDef.Name), ("businessunitid", unit));
             if (roleEntity == null)
             {
-                Console.WriteLine($"ROLE {roleDef.Name} | MISSING");
+                Log($"ROLE {roleDef.Name} | MISSING");
+                missing.Add($"role:{roleDef.Name}");
                 continue;
             }
 
@@ -192,18 +405,19 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
                 .GroupBy(x => x.Table)
                 .OrderBy(g => g.Key);
 
-            Console.WriteLine($"ROLE {roleDef.Name} | Id={roleEntity.Id} | InSolution={inSol} | TotalCaseFlowGrants={privs.Count(p => privilegeLookup.ContainsKey(p.PrivilegeId))}");
+            Log($"ROLE {roleDef.Name} | Id={roleEntity.Id} | InSolution={inSol} | TotalCaseFlowGrants={privs.Count(p => privilegeLookup.ContainsKey(p.PrivilegeId))}");
+            present.Add($"role:{roleDef.Name}");
             foreach (var g in grouped)
             {
                 var summary = string.Join(", ", g.OrderBy(x => x.Type.ToString()).Select(x => $"{x.Type}={x.Depth}"));
-                Console.WriteLine($"  {g.Key}: {summary}");
+                Log($"  {g.Key}: {summary}");
             }
         }
     }
 
     if (schema.Forms.Count > 0)
     {
-        Console.WriteLine($"=== FORMS ({schema.Forms.Count}) ===");
+        Log($"=== FORMS ({schema.Forms.Count}) ===");
         foreach (var f in schema.Forms)
         {
             var table = $"{prefix}_{f.Table}".ToLowerInvariant();
@@ -212,7 +426,8 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
             var entity = solSvc.Find("systemform", ["formxml", "ismanaged", "isdefault"], ("objecttypecode", table), ("type", type), ("name", name));
             if (entity == null)
             {
-                Console.WriteLine($"FORM {table}.{name} | MISSING");
+                Log($"FORM {table}.{name} | MISSING");
+                missing.Add($"form:{table}.{name}");
                 continue;
             }
             var inSolDirect = sol.FormIds.Contains(entity.Id);
@@ -222,13 +437,14 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
             var fields = xml.Descendants("control").Count(c => c.Attribute("datafieldname") != null);
             var readOnlyFields = xml.Descendants("control").Count(c => c.Attribute("datafieldname") != null && string.Equals(c.Attribute("disabled")?.Value, "true", StringComparison.OrdinalIgnoreCase));
             var subgrids = xml.Descendants("control").Count(c => string.Equals(c.Attribute("indicationOfSubgrid")?.Value, "true", StringComparison.OrdinalIgnoreCase));
-            Console.WriteLine($"FORM {table}.{name} | Id={entity.Id} | Type={f.Type} | InSolution={inSolDirect || inSolViaTable} (direct={inSolDirect},viaTableAll={inSolViaTable}) | Tabs={tabs} | Fields={fields} | ReadOnly={readOnlyFields} | Subgrids={subgrids}");
+            Log($"FORM {table}.{name} | Id={entity.Id} | Type={f.Type} | InSolution={inSolDirect || inSolViaTable} (direct={inSolDirect},viaTableAll={inSolViaTable}) | Tabs={tabs} | Fields={fields} | ReadOnly={readOnlyFields} | Subgrids={subgrids}");
+            present.Add($"form:{table}.{name}");
         }
     }
 
     if (schema.Views.Count > 0)
     {
-        Console.WriteLine($"=== VIEWS ({schema.Views.Count}) ===");
+        Log($"=== VIEWS ({schema.Views.Count}) ===");
         foreach (var v in schema.Views)
         {
             var table = $"{prefix}_{v.Table}".ToLowerInvariant();
@@ -236,7 +452,8 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
             var entity = solSvc.Find("savedquery", ["fetchxml", "layoutxml", "ismanaged", "isdefault"], ("returnedtypecode", table), ("name", name), ("querytype", 0));
             if (entity == null)
             {
-                Console.WriteLine($"VIEW {table}.{name} | MISSING");
+                Log($"VIEW {table}.{name} | MISSING");
+                missing.Add($"view:{table}.{name}");
                 continue;
             }
             var inSolDirect = sol.ViewIds.Contains(entity.Id);
@@ -254,18 +471,18 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
             {
                 fetchCheck = $"FetchERR({ex.Message})";
             }
-            Console.WriteLine($"VIEW {table}.{name} | Id={entity.Id} | InSolution={inSolDirect || inSolViaTable} (direct={inSolDirect},viaTableAll={inSolViaTable}) | {fetchCheck}");
+            Log($"VIEW {table}.{name} | Id={entity.Id} | InSolution={inSolDirect || inSolViaTable} (direct={inSolDirect},viaTableAll={inSolViaTable}) | {fetchCheck}");
+            present.Add($"view:{table}.{name}");
         }
 
-        // Check if any Model-driven App exists in CaseFlow solution (componenttype=80)
         var appQuery = new QueryExpression("solutioncomponent") { ColumnSet = new ColumnSet("objectid") };
         appQuery.Criteria.AddCondition("solutionid", ConditionOperator.Equal, sol.SolutionId);
         appQuery.Criteria.AddCondition("componenttype", ConditionOperator.Equal, 80);
         var apps = client.RetrieveMultiple(appQuery).Entities;
-        Console.WriteLine($"=== MODEL-DRIVEN APPS IN SOLUTION: {apps.Count} ===");
+        Log($"=== MODEL-DRIVEN APPS IN SOLUTION: {apps.Count} ===");
     }
 
-    if (schema.EnvironmentVariables.Count > 0)
+    if (schema.EnvironmentVariables.Count > 0 && !quiet)
     {
         new EnvironmentVariableService(client).Verify(
             schema,
@@ -273,4 +490,6 @@ static void VerifySchema(IOrganizationService client, SchemaDefinition schema)
             sol.EnvironmentVariableValueIds,
             Console.Out);
     }
+
+    return (missing, present, sol.UniqueName);
 }
