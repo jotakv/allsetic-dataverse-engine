@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 
@@ -251,5 +253,45 @@ public sealed class SchemaValidator(SchemaDefinition schema)
         Unique(schema.EnvironmentVariables.Select(e => e.Name), "environmentVariable");
         foreach (var ev in schema.EnvironmentVariables)
             EnvironmentVariableService.ValidateDefinition(ev);
+        ValidateModelDrivenApps();
+    }
+
+    void ValidateModelDrivenApps()
+    {
+        Unique(schema.ModelDrivenApps.Select(a => a.UniqueName), "modelDrivenApp");
+        Unique(schema.ModelDrivenApps.Select(ModelDrivenAppService.EffectiveSitemapUniqueName), "sitemap");
+        foreach (var app in schema.ModelDrivenApps)
+        {
+            var name = app.UniqueName;
+            Check(name.StartsWith(schema.Solution.Prefix + "_", StringComparison.OrdinalIgnoreCase),
+                $"modelDrivenApp '{name}' must start with '{schema.Solution.Prefix}_'");
+            Check(!string.IsNullOrWhiteSpace(app.DisplayName), $"Missing displayName in modelDrivenApp '{name}'");
+            Check(app.ClientType == 4, $"Unsupported clientType {app.ClientType} in modelDrivenApp '{name}' (expected 4)");
+            ValidateSitemapXml(app);
+
+            Check(app.Entities.Count > 0, $"modelDrivenApp '{name}' declares no entities");
+            Unique(app.Entities.Select(e => e.LogicalName), $"entity in modelDrivenApp '{name}'");
+            foreach (var e in app.Entities)
+            {
+                Check(e.Standard || (e.Forms.Count > 0 && e.Views.Count > 0),
+                    $"Custom entity '{e.LogicalName}' in modelDrivenApp '{name}' must list explicit forms and views");
+                Unique(e.Forms, $"form for '{e.LogicalName}' in modelDrivenApp '{name}'", false);
+                Unique(e.Views, $"view for '{e.LogicalName}' in modelDrivenApp '{name}'", false);
+            }
+            Unique(app.SecurityRoles, $"securityRole in modelDrivenApp '{name}'", false);
+        }
+    }
+
+    static void ValidateSitemapXml(ModelDrivenAppDefinition app)
+    {
+        Check(!string.IsNullOrWhiteSpace(app.SitemapXml), $"Missing sitemap XML in modelDrivenApp '{app.UniqueName}'");
+        XElement root;
+        try { root = XElement.Parse(app.SitemapXml); }
+        catch (XmlException e)
+        {
+            throw new SchemaException($"Malformed sitemap XML in modelDrivenApp '{app.UniqueName}': {e.Message}");
+        }
+        Check(root.Name.LocalName == "SiteMap" && root.Descendants().Any(x => x.Name.LocalName == "Area"),
+            $"Sitemap XML in modelDrivenApp '{app.UniqueName}' must have a SiteMap root and at least one Area");
     }
 }

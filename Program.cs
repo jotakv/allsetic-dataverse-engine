@@ -73,7 +73,8 @@ try
                         ["forms"] = schema.Forms.Count,
                         ["views"] = schema.Views.Count,
                         ["securityRoles"] = schema.SecurityRoles.Count,
-                        ["environmentVariables"] = schema.EnvironmentVariables.Count
+                        ["environmentVariables"] = schema.EnvironmentVariables.Count,
+                        ["modelDrivenApps"] = schema.ModelDrivenApps.Count
                     },
                     DurationMs = sw.ElapsedMilliseconds
                 };
@@ -130,7 +131,9 @@ try
                     ["formCount"] = sol.FormIds.Count,
                     ["viewCount"] = sol.ViewIds.Count,
                     ["environmentVariableDefinitionCount"] = sol.EnvironmentVariableDefinitionIds.Count,
-                    ["environmentVariableValueCount"] = sol.EnvironmentVariableValueIds.Count
+                    ["environmentVariableValueCount"] = sol.EnvironmentVariableValueIds.Count,
+                    ["appModuleCount"] = sol.AppModuleIds.Count,
+                    ["siteMapCount"] = sol.SiteMapIds.Count
                 },
                 DurationMs = sw.ElapsedMilliseconds
             };
@@ -139,7 +142,7 @@ try
         else
         {
             Console.WriteLine($"Solution: {sol.UniqueName} ({sol.FriendlyName}) | Id={sol.SolutionId} | Managed={sol.IsManaged} | Publisher={sol.PublisherName} | Prefix={sol.Prefix}");
-            Console.WriteLine($"Components: Entities={sol.EntityIds.Count}, Choices={sol.OptionSetIds.Count}, Roles={sol.RoleIds.Count}, Forms={sol.FormIds.Count}, Views={sol.ViewIds.Count}, EnvVarDefs={sol.EnvironmentVariableDefinitionIds.Count}, EnvVarVals={sol.EnvironmentVariableValueIds.Count}");
+            Console.WriteLine($"Components: Entities={sol.EntityIds.Count}, Choices={sol.OptionSetIds.Count}, Roles={sol.RoleIds.Count}, Forms={sol.FormIds.Count}, Views={sol.ViewIds.Count}, EnvVarDefs={sol.EnvironmentVariableDefinitionIds.Count}, EnvVarVals={sol.EnvironmentVariableValueIds.Count}, AppModules={sol.AppModuleIds.Count}, SiteMaps={sol.SiteMapIds.Count}");
         }
         return 0;
     }
@@ -474,12 +477,17 @@ static (List<string> Missing, List<string> Present, string SolutionName) VerifyS
             Log($"VIEW {table}.{name} | Id={entity.Id} | InSolution={inSolDirect || inSolViaTable} (direct={inSolDirect},viaTableAll={inSolViaTable}) | {fetchCheck}");
             present.Add($"view:{table}.{name}");
         }
+    }
 
+    if (schema.Views.Count > 0 || schema.ModelDrivenApps.Count > 0)
+    {
         var appQuery = new QueryExpression("solutioncomponent") { ColumnSet = new ColumnSet("objectid") };
         appQuery.Criteria.AddCondition("solutionid", ConditionOperator.Equal, sol.SolutionId);
         appQuery.Criteria.AddCondition("componenttype", ConditionOperator.Equal, 80);
         var apps = client.RetrieveMultiple(appQuery).Entities;
         Log($"=== MODEL-DRIVEN APPS IN SOLUTION: {apps.Count} ===");
+        if (schema.ModelDrivenApps.Count > 0)
+            new ModelDrivenAppService(client).Verify(schema, sol.AppModuleIds, sol.SiteMapIds, missing, present, Log);
     }
 
     if (schema.EnvironmentVariables.Count > 0 && !quiet)

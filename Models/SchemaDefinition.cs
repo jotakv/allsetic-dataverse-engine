@@ -7,6 +7,7 @@ public class SchemaDefinition
     public List<ViewDefinition> Views { get; set; } = new();
     public List<RoleDefinition> SecurityRoles { get; set; } = new();
     public List<EnvironmentVariableDefinition> EnvironmentVariables { get; set; } = new();
+    public List<ModelDrivenAppDefinition> ModelDrivenApps { get; set; } = new();
     public int Version { get; set; } = 1;
     public int LanguageCode { get; set; } = 1033;
     public SolutionDefinition Solution { get; set; } = new();
@@ -206,6 +207,28 @@ public class GrantDefinition
     public string AppendTo { get; set; } = "";
     public string Assign { get; set; } = "";
     public string Share { get; set; } = "";
+}
+
+public class ModelDrivenAppDefinition
+{
+    public string UniqueName { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string Description { get; set; } = "";
+    public int ClientType { get; set; } = 4;
+    public string SitemapUniqueName { get; set; } = "";
+    public string SitemapDisplayName { get; set; } = "";
+    public string SitemapXmlPath { get; set; } = "";
+    public string SitemapXml { get; set; } = "";
+    public List<ModelDrivenAppEntityDefinition> Entities { get; set; } = new();
+    public List<string> SecurityRoles { get; set; } = new();
+}
+
+public class ModelDrivenAppEntityDefinition
+{
+    public string LogicalName { get; set; } = "";
+    public bool Standard { get; set; } = false;
+    public List<string> Forms { get; set; } = new();
+    public List<string> Views { get; set; } = new();
 }
 
 public class EnvironmentVariableDefinition

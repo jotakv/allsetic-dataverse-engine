@@ -79,16 +79,24 @@ public sealed class SolutionService(IOrganizationService service)
         { ["uniquename"] = s.Name, ["friendlyname"] = s.Name, ["version"] = "1.0.0.0", ["publisherid"] = new EntityReference("publisher", id) }));
     }
 
-    public void Publish(IEnumerable<string> tables, IEnumerable<string> choices)
+    public void Publish(
+        IEnumerable<string> tables,
+        IEnumerable<string> choices,
+        IEnumerable<Guid>? appModuleIds = null,
+        IEnumerable<Guid>? sitemapIds = null)
     {
         var xml = new XElement("importexportxml",
             new XElement("entities", tables.Select(n => new XElement("entity", n))),
             new XElement("optionsets", choices.Select(n => new XElement("optionset", n))));
-        if (xml.Descendants("entity").Any() || xml.Descendants("optionset").Any())
+        var sitemaps = (sitemapIds ?? []).Select(id => new XElement("sitemap", id.ToString("B"))).ToList();
+        var apps = (appModuleIds ?? []).Select(id => new XElement("appmodule", id.ToString("B"))).ToList();
+        if (sitemaps.Count > 0) xml.Add(new XElement("sitemaps", sitemaps));
+        if (apps.Count > 0) xml.Add(new XElement("appmodules", apps));
+        if (xml.Elements().Any(group => group.HasElements))
             service.Execute(new PublishXmlRequest { ParameterXml = xml.ToString() });
     }
 
-    public (Guid SolutionId, string UniqueName, string FriendlyName, bool IsManaged, string PublisherName, string Prefix, int OptionValuePrefix, HashSet<Guid> EntityIds, HashSet<Guid> EntityIncludeAllIds, HashSet<Guid> OptionSetIds, HashSet<Guid> RoleIds, HashSet<Guid> FormIds, HashSet<Guid> ViewIds, HashSet<Guid> EnvironmentVariableDefinitionIds, HashSet<Guid> EnvironmentVariableValueIds) InspectSolution(SolutionDefinition s)
+    public (Guid SolutionId, string UniqueName, string FriendlyName, bool IsManaged, string PublisherName, string Prefix, int OptionValuePrefix, HashSet<Guid> EntityIds, HashSet<Guid> EntityIncludeAllIds, HashSet<Guid> OptionSetIds, HashSet<Guid> RoleIds, HashSet<Guid> FormIds, HashSet<Guid> ViewIds, HashSet<Guid> EnvironmentVariableDefinitionIds, HashSet<Guid> EnvironmentVariableValueIds, HashSet<Guid> AppModuleIds, HashSet<Guid> SiteMapIds) InspectSolution(SolutionDefinition s)
     {
         Entity? sol = !string.IsNullOrWhiteSpace(s.Id) && Guid.TryParse(s.Id, out var solId)
             ? SolutionById(solId)
@@ -105,7 +113,8 @@ public sealed class SolutionService(IOrganizationService service)
 
         var members = new QueryExpression("solutioncomponent") { ColumnSet = new ColumnSet("objectid", "componenttype", "rootcomponentbehavior") };
         members.Criteria.AddCondition("solutionid", ConditionOperator.Equal, sol.Id);
-        members.Criteria.AddCondition("componenttype", ConditionOperator.In, 1, 9, 20, 26, 60, EnvironmentVariableService.ComponentTypeDefinition, EnvironmentVariableService.ComponentTypeValue);
+        members.Criteria.AddCondition("componenttype", ConditionOperator.In, 1, 9, 20, 26, 60, EnvironmentVariableService.ComponentTypeDefinition, EnvironmentVariableService.ComponentTypeValue,
+            ModelDrivenAppService.ComponentTypeSiteMap, ModelDrivenAppService.ComponentTypeAppModule);
         var result = service.RetrieveMultiple(members);
 
         var entityIds = new HashSet<Guid>();
@@ -116,6 +125,8 @@ public sealed class SolutionService(IOrganizationService service)
         var viewIds = new HashSet<Guid>();
         var envVarDefIds = new HashSet<Guid>();
         var envVarValIds = new HashSet<Guid>();
+        var appModuleIds = new HashSet<Guid>();
+        var siteMapIds = new HashSet<Guid>();
         foreach (var row in result.Entities)
         {
             var objId = (Guid)row["objectid"];
@@ -132,9 +143,11 @@ public sealed class SolutionService(IOrganizationService service)
             else if (compType == 60) formIds.Add(objId);
             else if (compType == EnvironmentVariableService.ComponentTypeDefinition) envVarDefIds.Add(objId);
             else if (compType == EnvironmentVariableService.ComponentTypeValue) envVarValIds.Add(objId);
+            else if (compType == ModelDrivenAppService.ComponentTypeAppModule) appModuleIds.Add(objId);
+            else if (compType == ModelDrivenAppService.ComponentTypeSiteMap) siteMapIds.Add(objId);
         }
 
-        return (sol.Id, uniqueName, friendlyName, isManaged, pubName, prefix, optPrefix, entityIds, entityIncludeAllIds, optionSetIds, roleIds, formIds, viewIds, envVarDefIds, envVarValIds);
+        return (sol.Id, uniqueName, friendlyName, isManaged, pubName, prefix, optPrefix, entityIds, entityIncludeAllIds, optionSetIds, roleIds, formIds, viewIds, envVarDefIds, envVarValIds, appModuleIds, siteMapIds);
     }
 
     public void Process(string name, bool export)
@@ -143,21 +156,29 @@ public sealed class SolutionService(IOrganizationService service)
         var prefix = (string)Publisher(sol)["customizationprefix"];
         var members = new QueryExpression("solutioncomponent") { ColumnSet = new ColumnSet("objectid", "componenttype") };
         members.Criteria.AddCondition("solutionid", ConditionOperator.Equal, sol.Id);
-        members.Criteria.AddCondition("componenttype", ConditionOperator.In, 1, 9);
+        object[] componentTypes = export
+            ? [1, 9]
+            : [1, 9, ModelDrivenAppService.ComponentTypeSiteMap, ModelDrivenAppService.ComponentTypeAppModule];
+        members.Criteria.AddCondition("componenttype", ConditionOperator.In, componentTypes);
         var result = service.RetrieveMultiple(members);
         Check(!result.MoreRecords, "Too many components. Split the solution.");
         var tables = new List<EntityMetadata>();
         var sets = new List<string>();
+        var appModuleIds = new List<Guid>();
+        var sitemapIds = new List<Guid>();
         foreach (var row in result.Entities)
         {
             var id = (Guid)row["objectid"];
-            if (row.GetAttributeValue<OptionSetValue>("componenttype").Value == 1)
+            var type = row.GetAttributeValue<OptionSetValue>("componenttype").Value;
+            if (type == ModelDrivenAppService.ComponentTypeAppModule) appModuleIds.Add(id);
+            else if (type == ModelDrivenAppService.ComponentTypeSiteMap) sitemapIds.Add(id);
+            else if (type == 1)
                 tables.Add(((RetrieveEntityResponse)service.Execute(new RetrieveEntityRequest
                 { MetadataId = id, EntityFilters = EntityFilters.Attributes | EntityFilters.Entity, RetrieveAsIfPublished = true })).EntityMetadata);
             else sets.Add(((RetrieveOptionSetResponse)service.Execute(new RetrieveOptionSetRequest
             { MetadataId = id, RetrieveAsIfPublished = true })).OptionSetMetadata.Name);
         }
-        if (!export) { Publish(tables.Select(t => t.LogicalName), sets); return; }
+        if (!export) { Publish(tables.Select(t => t.LogicalName), sets, appModuleIds, sitemapIds); return; }
         var schema = new SchemaDefinition { Solution = new() { Name = name, Prefix = prefix } };
         bool Owned(string? n) => n?.StartsWith(prefix + "_", StringComparison.OrdinalIgnoreCase) == true;
         string Strip(string n) => n[(prefix.Length + 1)..];

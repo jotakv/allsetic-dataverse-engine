@@ -34,12 +34,14 @@ public static class SchemaService
         var current = deserializer.Deserialize<SchemaDefinition>(content)
             ?? throw new InvalidOperationException("Invalid YAML schema.");
 
+        var baseDir = Path.GetDirectoryName(fullPath) ?? Directory.GetCurrentDirectory();
+        ResolveSitemapXml(current, baseDir);
+
         if (current.Imports == null || current.Imports.Count == 0)
         {
             return current;
         }
 
-        var baseDir = Path.GetDirectoryName(fullPath) ?? Directory.GetCurrentDirectory();
         var merged = new SchemaDefinition
         {
             Version = current.Version,
@@ -77,6 +79,7 @@ public static class SchemaService
             merged.Views.AddRange(imported.Views);
             merged.SecurityRoles.AddRange(imported.SecurityRoles);
             merged.EnvironmentVariables.AddRange(imported.EnvironmentVariables);
+            merged.ModelDrivenApps.AddRange(imported.ModelDrivenApps);
         }
 
         merged.Choices.AddRange(current.Choices);
@@ -87,7 +90,24 @@ public static class SchemaService
         merged.Views.AddRange(current.Views);
         merged.SecurityRoles.AddRange(current.SecurityRoles);
         merged.EnvironmentVariables.AddRange(current.EnvironmentVariables);
+        merged.ModelDrivenApps.AddRange(current.ModelDrivenApps);
 
         return merged;
+    }
+
+    // Paths are relative to the YAML file that declares them, so commands work from any directory.
+    private static void ResolveSitemapXml(SchemaDefinition schema, string baseDir)
+    {
+        foreach (var app in schema.ModelDrivenApps)
+        {
+            if (string.IsNullOrWhiteSpace(app.SitemapXmlPath) || !string.IsNullOrWhiteSpace(app.SitemapXml))
+                continue;
+
+            var sitemapPath = Path.GetFullPath(Path.Combine(baseDir, app.SitemapXmlPath));
+            if (!File.Exists(sitemapPath))
+                throw new FileNotFoundException("Sitemap XML file not found.", sitemapPath);
+
+            app.SitemapXml = File.ReadAllText(sitemapPath);
+        }
     }
 }

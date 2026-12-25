@@ -165,8 +165,14 @@ public sealed partial class ProvisioningService(IOrganizationService service)
         foreach (var role in schema.SecurityRoles)
             roles.Prepare(role, Solution.Name, plan, t => existing.GetValueOrDefault(t), t => Read(Logical(t)));
         new EnvironmentVariableService(service).Prepare(schema, plan, environmentVariableOverrides);
-        if (publish) plan.Add("PUBLISH", Solution.Name, () => solutions.Publish(schema.Tables.Select(t => Logical(t.Name)),
-            schema.Choices.Select(c => Logical(c.Name))));
+        var modelDrivenApps = new ModelDrivenAppService(service);
+        modelDrivenApps.Prepare(schema, plan);
+        if (publish) plan.Add("PUBLISH", Solution.Name, () =>
+        {
+            var (appModuleIds, sitemapIds) = modelDrivenApps.ResolvePublishIds(schema);
+            solutions.Publish(schema.Tables.Select(t => Logical(t.Name)), schema.Choices.Select(c => Logical(c.Name)),
+                appModuleIds, sitemapIds);
+        });
         plan.Execute(apply, approve, quiet);
         return plan;
     }
