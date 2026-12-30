@@ -187,7 +187,7 @@ try
     ChangePlan plan;
     try
     {
-        plan = new ProvisioningService(client).Execute(
+        plan = new ProvisioningService(new CustomizationLockRetry(client, TimeSpan.FromMinutes(10), Thread.Sleep)).Execute(
             schema!,
             command == "apply",
             approve,
